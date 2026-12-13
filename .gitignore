@@ -1,0 +1,6 @@
+
+/.build-tools/
+/juego/.godot/
+/juego/compilaciones/
+*.keystore
+*.jks

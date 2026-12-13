@@ -1,0 +1,123 @@
+extends RefCounted
+## Compositor de sprites rígidos. La raíz está en el suelo y el arte mira a la derecha.
+
+enum Motion { IDLE, RUN, JUMP, LAND, HIT }
+
+const LAND_TIME := 0.18
+const HIT_TIME := 0.52
+const COATS := ["f3ae80", "907058", "edddc2", "655b59", "cf8c80", "a0b4c4", "ac97bd"]
+const EYES := ["17100f", "557466", "567da0"]
+const CLOTHES := ["393835", "fff2cb", "91bfd1"]
+const HATS := ["544b3d", "dab473", "76a3be"]
+const SHOES := ["383431", "995d40", "fff2cb", "647481"]
+const ROOT := Vector2(79, 116)
+const HEAD := Vector2(70, 51)
+const REAR := Vector2(28, 83)
+const FRONT := Vector2(80, 87)
+const TAIL := Vector2(17, 60)
+const TEXTURES := {
+	&"torso": preload("res://player/pieces/torso.svg"),
+	&"tail": preload("res://player/pieces/tail.svg"),
+	&"head": preload("res://player/pieces/head.svg"),
+	&"rear": preload("res://player/pieces/rear.svg"),
+	&"front": preload("res://player/pieces/front.svg"),
+	&"happy": preload("res://player/pieces/happy.svg"),
+	&"glint": preload("res://player/pieces/glint.svg"),
+	&"eye": preload("res://player/pieces/eye.svg"),
+	&"blink": preload("res://player/pieces/blink.svg"),
+	&"smile": preload("res://player/pieces/smile.svg"),
+	&"gasp": preload("res://player/pieces/gasp.svg"),
+	&"hair": preload("res://player/pieces/hair.svg"),
+	&"detail": preload("res://player/pieces/detail.svg"),
+	&"shirt": preload("res://player/pieces/shirt.svg"),
+	&"hat": preload("res://player/pieces/hat.svg"),
+	&"shoe_rear": preload("res://player/pieces/shoe_rear.svg"),
+	&"shoe_front": preload("res://player/pieces/shoe_front.svg"),
+}
+
+func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
+		motion: Motion, time: float, rise: float = 0.0, gait_time: float = 0.0) -> void:
+	var coat := Color(COATS[int(outfit.get("coat", 0)) % COATS.size()])
+	var shoes := int(outfit.get("shoes", 0))
+	var shirt := int(outfit.get("shirt", 0))
+	var hat := int(outfit.get("hat", 0))
+	var face := int(outfit.get("face", 0))
+	var eye := Color(EYES[int(outfit.get("eyes", 0)) % EYES.size()])
+	var limbs := Vector4.ZERO # Trasera lejana, delantera lejana, trasera cercana, delantera cercana.
+	var head := 0.0
+	var pitch := 0.0
+	var offset := Vector2.ZERO
+	var stretch := Vector2.ONE
+	var stride := (gait_time if motion == Motion.LAND else time) * TAU * 3.0
+	var gait := Vector4(sin(stride + PI), sin(stride + 0.72), sin(stride), sin(stride + PI + 0.72)) * 0.30
+	var bob := -absf(sin(stride)) * 3.5
+	var nod := sin(stride * 2.0 - 0.4) * 0.048
+	match motion:
+		Motion.IDLE:
+			head = sin(time * 3.0) * 0.025
+		Motion.RUN:
+			limbs = gait
+			offset.y = bob
+			head = nod
+		Motion.JUMP:
+			var push := clampf(-rise / 835.0, -1.0, 1.0)
+			limbs = Vector4(-0.38, -0.55, -0.56, -0.75).lerp(Vector4(0.22, 0.38, 0.42, 0.53), (1.0 + push) * 0.5)
+			pitch = -0.19 * push
+			head = pitch * 0.32
+		Motion.LAND:
+			var recovery := clampf(time / LAND_TIME, 0.0, 1.0)
+			var squash := 1.0 - recovery
+			stretch = Vector2(1.0 + squash * 0.12, 1.0 - squash * 0.16)
+			limbs = Vector4(0.38, -0.37, -0.28, 0.30).lerp(gait, recovery)
+			offset.y = bob * recovery
+			head = lerpf(squash * 0.11, nod, recovery)
+		Motion.HIT:
+			var progress := clampf(time / HIT_TIME, 0.0, 1.0)
+			var arc := sin(progress * PI)
+			offset.y = -arc * 44.0
+			pitch = -arc * 0.36
+			head = -0.15 * arc
+			limbs = Vector4(0.40, -0.48, 0.60, -0.64) * arc
+
+	var root := Transform2D(pitch, stretch * size, 0.0, feet + offset * size)
+	var trunk := root.translated_local(-ROOT)
+	var neck := trunk.translated_local(HEAD).rotated_local(head).translated_local(-HEAD)
+	_piece(canvas, &"tail", trunk.translated_local(TAIL).rotated_local(-head * 2.0).translated_local(-TAIL), coat)
+	_leg(canvas, trunk, REAR, Vector2(20, -4), limbs.x, true, coat.darkened(0.25), shoes)
+	_leg(canvas, trunk, FRONT, Vector2(19, -4), limbs.y, false, coat.darkened(0.25), shoes)
+	_piece(canvas, &"torso", trunk, coat)
+	if int(outfit.get("detail", 0)) > 0:
+		_piece(canvas, &"detail", trunk)
+	if shirt > 0:
+		_piece(canvas, &"shirt", trunk, Color(CLOTHES[(shirt - 1) % CLOTHES.size()]))
+	_leg(canvas, trunk, REAR, Vector2.ZERO, limbs.z, true, coat, shoes)
+	_leg(canvas, trunk, FRONT, Vector2.ZERO, limbs.w, false, coat, shoes)
+	_piece(canvas, &"head", neck, coat)
+	var shocked := motion == Motion.HIT
+	_piece(canvas, &"blink" if shocked or face == 2 else &"eye", neck, Color.WHITE if shocked or face == 2 else eye)
+	if not shocked and face != 2:
+		_piece(canvas, &"glint", neck)
+	var mouth := &"smile"
+	if shocked:
+		mouth = &"gasp"
+	elif face == 1:
+		mouth = &"happy"
+	_piece(canvas, mouth, neck)
+	if int(outfit.get("hair", 0)) > 0:
+		_piece(canvas, &"hair", neck, coat)
+	if hat > 0:
+		_piece(canvas, &"hat", neck, Color(HATS[(hat - 1) % HATS.size()]))
+	if canvas != null:
+		canvas.draw_set_transform(Vector2.ZERO)
+
+func _leg(canvas: CanvasItem, trunk: Transform2D, joint: Vector2, shift: Vector2,
+		angle: float, rear: bool, coat: Color, shoes: int) -> void:
+	var limb := trunk.translated_local(joint + shift).rotated_local(angle).translated_local(-joint)
+	_piece(canvas, &"rear" if rear else &"front", limb, coat)
+	if shoes > 0:
+		_piece(canvas, &"shoe_rear" if rear else &"shoe_front", limb, Color(SHOES[(shoes - 1) % SHOES.size()]))
+
+func _piece(canvas: CanvasItem, slot: StringName, transform: Transform2D, tint: Color = Color.WHITE) -> void:
+	canvas.draw_set_transform_matrix(transform)
+	canvas.draw_texture_rect(TEXTURES[slot], Rect2(0, 0, 160, 120), false, tint)
+

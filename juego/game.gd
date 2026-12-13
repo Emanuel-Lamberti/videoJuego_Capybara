@@ -1,0 +1,823 @@
+extends Control
+
+const REGIONS := ["Buenos Aires", "Catamarca", "Chaco", "Chubut", "Córdoba", "Corrientes", "Entre Ríos", "Formosa", "Jujuy", "La Pampa", "La Rioja", "Mendoza", "Misiones", "Neuquén", "Río Negro", "Salta", "San Juan", "San Luis", "Santa Cruz", "Santa Fe", "Santiago del Estero", "Tierra del Fuego", "Tucumán", "CABA"]
+const PALETTES := [
+	["dccd87","809451","4d623b","423027"], ["ead1a0","bf8557","a66b45","775140"], ["eed09d","8f9754","687639","62402c"], ["c5dae0","8c9382","6e7973","57524d"],
+	["d7d0a9","93916e","69684e","514837"], ["b6d6bc","609b83","42785f","39483b"], ["d7deb4","9cbc71","617942","554034"], ["d4d49e","79a16d","4f8152","574337"],
+	["edd0a0","b47a68","9b634e","684940"], ["ecd29b","a49259","707341","5a4931"], ["ecc79a","b3654c","9b493b","783d31"], ["dfcfac","a0846e","82745f","624c42"],
+	["b8d7ac","4b8960","437142","853e2c"], ["c8d9db","70847a","536b5c","484b46"], ["c4d5da","839798","576967","4c544c"], ["ead6a4","a97f62","7b7b48","6b4e38"],
+	["e6d3ad","b1a08b","937b67","6d5d50"], ["e8cda4","a47d63","7d7754","654a38"], ["c6dbe1","8e9d9a","6c7f7e","565f5e"], ["cbdbb8","789f75","518063","4a4434"],
+	["efd7a1","a59755","7e803d","674a32"], ["b6cbd6","6d858a","4a686d","454e52"], ["c3d5b1","6e9c6d","497749","51493a"], ["c9d8d5","8b9caa","647a78","575859"]
+]
+const MOUNTAINS := [1,3,4,8,10,11,13,14,15,16,17,18,21,22]
+const CapybaraRig = preload("res://player/capybara_rig.gd")
+const INK := Color("282922")
+const PAPER := Color("fff2cb")
+const BASE_SPEED := 200.0
+const SECTION := 75.0
+const LAYOUT_SIZE := Vector2(800, 540)
+const GROUND_MARGIN := 92.0
+const JUMP_GRAVITY := 1300.0
+const JUMP_RELEASE_SPEED := 165.0
+const PICKUP_CLEARANCE := 90.0
+const SPAWN_RETRY := 0.15
+const SAVE := "user://profiles.json"
+
+var stage := "menu"
+var route: Array = []
+var province := 0
+var active := 0.0
+var intro := 0.0
+var elapsed := 0.0
+var region_step := 0
+var travel := 0.0
+var score := 0.0
+var pack := 0
+var play_area := LAYOUT_SIZE
+var safe_area := Rect2(Vector2.ZERO, LAYOUT_SIZE)
+var ground := LAYOUT_SIZE.y - GROUND_MARGIN
+var jump_apex := LAYOUT_SIZE.y * 0.5
+var hero := Vector2(LAYOUT_SIZE.x / 3.0, LAYOUT_SIZE.y - GROUND_MARGIN)
+var height_above := 0.0
+var vertical := 0.0
+var airborne := false
+var invulnerable := 0.0
+var recoil := 0.0
+var hit_time := 0.0
+var landing_time := CapybaraRig.LAND_TIME
+var step_recoil := false
+var sign_time := 0.0
+var spawn_at := 0.0
+var next_pickup := 0.0
+var objects: Array[Dictionary] = []
+var riders: Array[Vector2] = []
+var profiles: Array = []
+var selected := 0
+var music_level := 1.0
+var effects_level := 1.0
+var music_muted := false
+var effects_muted := false
+var panel: Control
+var hud: Label
+var pause_button: Button
+var joystick := -1
+var jump_touch := -1
+var jump_pressed := false
+var knob := Vector2.ZERO
+var was_jump := false
+var pause_from := "run"
+var escape_down := false
+var jingle: AudioStreamPlayer
+var music: AudioStreamPlayer
+var test_mode := false
+var capybara := CapybaraRig.new()
+
+func _ready() -> void:
+	randomize()
+	load_profile()
+	panel = Control.new()
+	panel.size = LAYOUT_SIZE
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
+	music = AudioStreamPlayer.new()
+	jingle = AudioStreamPlayer.new()
+	add_child(music)
+	add_child(jingle)
+	jingle.stream = melody([72, 76, 79], 0.07, false)
+	if OS.has_feature("android"):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	get_viewport().size_changed.connect(update_layout)
+	update_layout()
+	show_menu()
+	if "--smoke" in OS.get_cmdline_user_args():
+		test_mode = true
+		call_deferred("smoke")
+
+func update_layout() -> void:
+	play_area = get_viewport_rect().size
+	safe_area = Rect2(Vector2.ZERO, play_area)
+	if OS.has_feature("android"):
+		var device_safe_area := Rect2(DisplayServer.get_display_safe_area())
+		var screen_to_view := get_viewport().get_screen_transform().affine_inverse()
+		var visible_safe_area := safe_area.intersection(screen_to_view * device_safe_area)
+		if visible_safe_area.has_area():
+			safe_area = visible_safe_area
+	panel.position = safe_area.get_center() - LAYOUT_SIZE * 0.5
+	# Keep the running surface fixed relative to the bottom during a resize.
+	var new_ground := play_area.y - GROUND_MARGIN
+	var shift := new_ground - ground
+	ground = new_ground
+	jump_apex = play_area.y * 0.5
+	hero.y += shift
+	for object in objects:
+		if object.type == 2:
+			object.top += shift
+	for i in riders.size():
+		riders[i].y += shift
+	if is_instance_valid(hud) and is_instance_valid(pause_button):
+		position_hud()
+	queue_redraw()
+
+func joystick_center() -> Vector2:
+	return Vector2(safe_area.position.x + 75.0, safe_area.end.y - 69.0)
+
+func fresh() -> Dictionary:
+	return {"coat": 0, "shirt": 0, "hat": 0, "shoes": 0, "face": 0, "detail": 0, "hair": 0, "eyes": 0, "glory": false}
+
+func load_profile() -> void:
+	profiles = [fresh()]
+	if not FileAccess.file_exists(SAVE):
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	if not data is Dictionary:
+		return
+	var entries = data.get("profiles", [])
+	if entries is Array and not entries.is_empty():
+		profiles.clear()
+		for entry in entries:
+			var profile := fresh()
+			if entry is Dictionary:
+				for key in profile:
+					if key == "glory":
+						profile[key] = entry.get(key, false) == true
+					else:
+						var option = entry.get(key, 0)
+						if option is float or option is int:
+							profile[key] = clampi(int(option), 0, 6)
+			profiles.append(profile)
+	selected = clampi(int(data.get("selected", 0)), 0, profiles.size() - 1)
+	music_level = clampf(float(data.get("music", 1.0)), 0.0, 1.0)
+	effects_level = clampf(float(data.get("effects", 1.0)), 0.0, 1.0)
+	music_muted = data.get("music_muted", false) == true
+	effects_muted = data.get("effects_muted", false) == true
+
+func save_profile() -> void:
+	if test_mode:
+		return
+	var file := FileAccess.open(SAVE, FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify({"profiles": profiles, "selected": selected, "music": music_level, "effects": effects_level, "music_muted": music_muted, "effects_muted": effects_muted}))
+
+func clear_panel() -> void:
+	for item in panel.get_children():
+		panel.remove_child(item)
+		item.queue_free()
+
+func label(value: String, rect: Rect2, font_size: int = 22, color: Color = PAPER) -> Label:
+	var node := Label.new()
+	node.text = value
+	node.position = rect.position
+	node.size = rect.size
+	node.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	node.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	node.add_theme_font_size_override("font_size", font_size)
+	node.add_theme_color_override("font_color", color)
+	panel.add_child(node)
+	return node
+
+func button(value: String, rect: Rect2, action: Callable, primary: bool = false) -> Button:
+	var node := Button.new()
+	node.text = value
+	node.position = rect.position
+	node.size = rect.size
+	node.focus_mode = Control.FOCUS_NONE
+	node.add_theme_font_size_override("font_size", 20)
+	for mode in ["normal", "hover", "pressed"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("e9ab52") if primary else Color("333d32")
+		if mode == "hover":
+			style.bg_color = style.bg_color.lightened(0.14)
+		if mode == "pressed":
+			style.bg_color = style.bg_color.darkened(0.16)
+		style.set_corner_radius_all(13)
+		node.add_theme_stylebox_override(mode, style)
+		node.add_theme_color_override("font_color" if mode == "normal" else "font_" + mode + "_color", INK if primary else PAPER)
+	panel.add_child(node)
+	node.pressed.connect(action)
+	return node
+
+func show_menu() -> void:
+	stage = "menu"
+	music.stop()
+	clear_panel()
+	label("CapybaRUN", Rect2(12, 70, 425, 90), 64)
+	label("Argentina de punta a punta", Rect2(12, 156, 425, 40), 21)
+	button("Jugar", Rect2(77, 225, 295, 58), start_run, true)
+	button("Perfil", Rect2(77, 295, 295, 53), show_profiles)
+	button("Configuración", Rect2(77, 360, 295, 53), show_settings)
+	label("←  →  /  A  D     ·     ESPACIO para saltar" if not OS.has_feature("android") else "Joystick para moverte  ·  tocá para saltar", Rect2(0, 469, 800, 42), 17)
+
+func show_profiles() -> void:
+	stage = "profile"
+	clear_panel()
+	button("←", Rect2(18, 24, 56, 46), show_menu)
+	label("Perfil %d" % (selected + 1), Rect2(240, 25, 320, 50), 30)
+	var p: Dictionary = profiles[selected].duplicate()
+	var choices := {
+		"coat": ["Pelaje", "Marrón", "Chocolate", "Claro", "Negro", "Rojo", "Azul", "Violeta"],
+		"detail": ["Detalle", "Liso", "Rayas"],
+		"hair": ["Corte", "Natural", "Mechón"],
+		"face": ["Expresión", "Neutral", "Feliz", "Somnolienta"],
+		"eyes": ["Ojos", "Oscuros", "Verdes", "Azules"],
+		"hat": ["Cabeza", "Libre", "Fedora", "Sombrero", "Gorra"],
+		"shirt": ["Torso", "Libre", "Remera negra", "Remera blanca", "Argentina"],
+		"shoes": ["Patas", "Libres", "Mocasín negro", "Mocasín marrón", "Zapatillas blancas", "Zapatillas negras"]
+	}
+	set_meta("preview", p)
+	var option_index := 0
+	for key in choices:
+		var options: Array = choices[key]
+		var item := button("", Rect2(310 + (option_index % 2) * 220, 126 + 56 * floori(option_index / 2.0), 208, 44), func(): pass)
+		item.add_theme_font_size_override("font_size", 17)
+		item.text = "%s · %s" % [options[0], options[1 + int(p[key]) % (options.size() - 1)]]
+		item.pressed.connect(func():
+			p[key] = (int(p[key]) + 1) % (options.size() - 1)
+			item.text = "%s · %s" % [options[0], options[1 + int(p[key])]]
+		)
+		option_index += 1
+	button("Guardar avatar", Rect2(310, 362, 428, 48), func():
+		profiles[selected] = p.duplicate()
+		save_profile()
+		show_profiles()
+	, true)
+	button("Cambiar perfil", Rect2(310, 424, 208, 48), func():
+		selected = (selected + 1) % profiles.size()
+		save_profile()
+		show_profiles()
+	)
+	button("Nuevo perfil", Rect2(530, 424, 208, 48), func():
+		profiles.append(fresh())
+		selected = profiles.size() - 1
+		save_profile()
+		show_profiles()
+	)
+	if p.glory:
+		label("Logro · Coronado de Gloria", Rect2(26, 372, 264, 40), 19)
+
+func show_settings() -> void:
+	stage = "settings"
+	clear_panel()
+	button("←", Rect2(18, 24, 56, 46), show_menu)
+	label("Configuración", Rect2(240, 22, 320, 60), 30)
+	audio_settings("Música", 66, true)
+	audio_settings("Efectos", 414, false)
+	button("Cuenta", Rect2(232, 367, 336, 52), show_account)
+
+func audio_settings(title: String, x: int, musical: bool) -> void:
+	label(title, Rect2(x, 155, 320, 40), 23)
+	var slider := HSlider.new()
+	slider.position = Vector2(x, 200)
+	slider.size = Vector2(320, 28)
+	slider.max_value = 1.0
+	slider.step = 0.01
+	slider.value = music_level if musical else effects_level
+	panel.add_child(slider)
+	slider.value_changed.connect(func(value: float):
+		if musical:
+			music_level = value
+		else:
+			effects_level = value
+		save_profile()
+	)
+	button("Activar" if (music_muted if musical else effects_muted) else "Silenciar", Rect2(x + 64, 244, 192, 46), func():
+		if musical:
+			music_muted = not music_muted
+		else:
+			effects_muted = not effects_muted
+		save_profile()
+		show_settings()
+	)
+
+func show_account() -> void:
+	stage = "settings"
+	clear_panel()
+	button("←", Rect2(18, 24, 56, 46), show_settings)
+	label("Cuenta local", Rect2(240, 22, 320, 60), 30)
+	label("Perfil seleccionado: %d" % (selected + 1), Rect2(0, 176, 800, 50), 22)
+	button("Restablecer perfil", Rect2(233, 264, 334, 54), func():
+		clear_panel()
+		label("¿Borrar logros y cosméticos de este perfil?", Rect2(0, 180, 800, 60), 19)
+		button("Cancelar", Rect2(233, 272, 155, 50), show_account)
+		button("Restablecer", Rect2(400, 272, 167, 50), func():
+			profiles[selected] = fresh()
+			save_profile()
+			show_account()
+		, true)
+	)
+
+func new_route(previous: int = -1) -> void:
+	route = range(REGIONS.size())
+	route.shuffle()
+	if route[0] == previous:
+		var swap = route[1]
+		route[1] = previous
+		route[0] = swap
+
+func start_run() -> void:
+	stage = "entry"
+	active = 0.0
+	intro = 0.0
+	travel = 0.0
+	score = 0.0
+	pack = 0
+	region_step = 0
+	height_above = 0.0
+	vertical = 0.0
+	recoil = 0.0
+	hit_time = 0.0
+	landing_time = CapybaraRig.LAND_TIME
+	step_recoil = false
+	invulnerable = 0.0
+	airborne = false
+	jump_pressed = false
+	hero = Vector2(30, ground)
+	objects.clear()
+	riders.clear()
+	new_route()
+	province = route[0]
+	sign_time = 3.5
+	spawn_at = 0.3
+	next_pickup = 4.0
+	was_jump = jump_held()
+	build_hud()
+	region_music()
+
+func build_hud() -> void:
+	clear_panel()
+	hud = label("", Rect2(0, 0, 348, 54), 22)
+	pause_button = button("Ⅱ", Rect2(0, 0, 52, 46), pause_run)
+	position_hud()
+
+func position_hud() -> void:
+	hud.position = Vector2(safe_area.get_center().x - hud.size.x * 0.5, safe_area.position.y + 15.0) - panel.position
+	pause_button.position = Vector2(safe_area.end.x - pause_button.size.x - 18.0, safe_area.position.y + 18.0) - panel.position
+
+func pause_run() -> void:
+	if stage != "run" and stage != "entry":
+		return
+	pause_from = stage
+	stage = "pause"
+	music.stream_paused = true
+	joystick = -1
+	jump_touch = -1
+	jump_pressed = false
+	clear_panel()
+	label("Pausa", Rect2(0, 113, 800, 65), 43)
+	button("Continuar", Rect2(246, 214, 308, 55), func():
+		stage = pause_from
+		music.stream_paused = false
+		was_jump = jump_held()
+		build_hud()
+	, true)
+	button("Salir de la partida", Rect2(246, 286, 308, 55), func():
+		clear_panel()
+		label("¿Salir de la partida?", Rect2(0, 123, 800, 65), 35)
+		button("Seguir jugando", Rect2(243, 214, 314, 55), func():
+			stage = pause_from
+			pause_run()
+		)
+		button("Volver al menú", Rect2(243, 285, 314, 55), show_menu, true)
+	)
+
+func finish() -> void:
+	stage = "end"
+	music.stop()
+	clear_panel()
+	label("Partida finalizada", Rect2(0, 103, 800, 65), 40)
+	label("%s puntos" % str(int(score)), Rect2(0, 178, 800, 50), 26)
+	button("Reintentar", Rect2(241, 255, 318, 57), start_run, true)
+	button("Volver al menú", Rect2(241, 327, 318, 55), show_menu)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		pause_run()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if stage != "run" and stage != "entry":
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if event.position.distance_to(joystick_center()) < 72.0 and joystick < 0:
+				joystick = event.index
+				knob = event.position - joystick_center()
+			elif jump_touch < 0:
+				jump_touch = event.index
+				jump_pressed = stage == "run"
+		else:
+			if event.index == joystick:
+				joystick = -1
+				knob = Vector2.ZERO
+			if event.index == jump_touch:
+				jump_touch = -1
+	elif event is InputEventScreenDrag and event.index == joystick:
+		knob = event.position - joystick_center()
+	elif event is InputEventKey and stage == "run" and event.pressed and not event.echo:
+		if event.physical_keycode in [KEY_W, KEY_UP, KEY_SPACE]:
+			jump_pressed = true
+
+func jump_held() -> bool:
+	return jump_touch >= 0 or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_SPACE)
+
+func direction() -> float:
+	if joystick >= 0:
+		return clampf(knob.x / 40.0, -1.0, 1.0)
+	var left := Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
+	var right := Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
+	return float(int(right) - int(left))
+
+func _physics_process(dt: float) -> void:
+	elapsed += dt
+	var escape := Input.is_physical_key_pressed(KEY_ESCAPE)
+	if escape and not escape_down:
+		pause_run()
+	escape_down = escape
+	if stage == "entry":
+		intro += dt
+		hero.x = lerpf(30.0, play_area.x / 3.0, minf(intro / 2.0, 1.0))
+		if intro >= 2.0:
+			stage = "run"
+			was_jump = jump_held()
+	elif stage == "run":
+		tick_run(dt)
+	elif stage == "impact":
+		tick_hit(dt)
+		if hit_time >= CapybaraRig.HIT_TIME:
+			finish()
+	queue_redraw()
+
+func speed_for(seconds: float) -> float:
+	return BASE_SPEED * pow(1.025, mini(int(seconds / SECTION), 24))
+
+func change_region(step: int) -> void:
+	region_step = step
+	var slot := step % REGIONS.size()
+	if slot == 0:
+		profiles[selected].glory = true
+		save_profile()
+		new_route(province)
+	province = route[slot]
+	sign_time = 3.5
+	region_music()
+
+func tick_run(dt: float) -> void:
+	var old_active := active
+	active += dt
+	var end_step := int(active / SECTION)
+	var split := minf(active, float(end_step) * SECTION) if end_step != region_step else active
+	var weight := 1.0 + pack * 0.1
+	score += (split - old_active) * 1000.0 * speed_for(old_active) / BASE_SPEED * weight
+	score += (active - split) * 1000.0 * speed_for(active) / BASE_SPEED * weight
+	if end_step != region_step:
+		change_region(end_step)
+	var step := speed_for(active) * dt
+	travel += step
+	invulnerable = maxf(0.0, invulnerable - dt)
+	sign_time = maxf(0.0, sign_time - dt)
+	var previous_x := hero.x
+	tick_hit(dt)
+	landing_time = minf(CapybaraRig.LAND_TIME, landing_time + dt)
+	var ground_y := ground_at(hero.x)
+	var held := jump_held()
+	if recoil <= 0.0:
+		hero.x = clampf(hero.x + direction() * dt * 240.0, 25.0, play_area.x * 2.0 / 3.0)
+		if (held or jump_pressed) and not was_jump and not airborne:
+			airborne = true
+			hero.y = ground_y
+			vertical = -sqrt(2.0 * JUMP_GRAVITY * maxf(0.0, hero.y - jump_apex))
+			if not effects_muted:
+				jingle.volume_db = linear_to_db(maxf(0.001, effects_level * 0.22))
+				jingle.play()
+	was_jump = held
+	jump_pressed = false
+	if airborne:
+		if not held:
+			vertical = maxf(vertical, -JUMP_RELEASE_SPEED)
+		hero.y += (vertical + 0.5 * JUMP_GRAVITY * dt) * dt
+		vertical += JUMP_GRAVITY * dt
+		if hero.y < jump_apex:
+			hero.y = jump_apex
+			vertical = maxf(0.0, vertical)
+	else:
+		hero.y = ground_y
+	if active >= spawn_at:
+		var spawned := spawn_hazard()
+		spawn_at = active + (randf_range(2.0, 2.7) if spawned else SPAWN_RETRY)
+	if active >= next_pickup:
+		var spawned := try_spawn({"x": play_area.x + 75.0, "type": 0, "region": province})
+		next_pickup = active + (randf_range(5.0, 8.0) if spawned else SPAWN_RETRY)
+	var impact := false
+	var step_impact := false
+	for kind in [0, 1]:
+		for i in range(objects.size() - 1, -1, -1):
+			var object := objects[i]
+			var type := int(object.type)
+			if (type == 0) != (kind == 0):
+				continue
+			var old_x := float(object.x)
+			object.x = old_x - step
+			if object.x < -440.0:
+				objects.remove_at(i)
+				continue
+			if type == 2:
+				if old_x >= previous_x and object.x < hero.x and hero.y > float(object.top) + 4.0:
+					impact = true
+					step_impact = true
+			elif absf(object.x - hero.x) < (25.0 if type == 0 else 28.0) and absf(ground_at(object.x) - hero.y) < (43.0 if type == 0 else 52.0):
+				objects.remove_at(i)
+				if type == 0:
+					pack += 1
+				else:
+					impact = true
+	if impact and invulnerable <= 0.0:
+		hit_time = 0.0
+		recoil = CapybaraRig.HIT_TIME
+		step_recoil = step_impact and pack > 0
+		landing_time = CapybaraRig.LAND_TIME
+		if pack == 0:
+			stage = "impact"
+			return
+		pack = 0
+		invulnerable = 2.0 + recoil
+	var floor_y := ground_at(hero.x)
+	if not airborne or hero.y >= floor_y:
+		if airborne and vertical >= 0.0:
+			landing_time = 0.0
+		hero.y = floor_y
+		airborne = false
+		vertical = 0.0
+	riders.push_front(hero)
+	if riders.size() > 25:
+		riders.pop_back()
+	hud.text = "%s  ·  ×%.1f" % [str(int(score)), 1.0 + pack * 0.1]
+
+func tick_hit(dt: float) -> void:
+	if recoil <= 0.0:
+		return
+	recoil = maxf(0.0, recoil - dt)
+	hit_time = CapybaraRig.HIT_TIME - recoil
+	if step_recoil:
+		hero.x = move_toward(hero.x, 28.0 if recoil > 0.24 else play_area.x / 3.0, 825.0 * dt)
+	elif hit_time < 0.28:
+		hero.x = maxf(25.0, hero.x - 145.0 * dt)
+
+func ground_at(x: float) -> float:
+	var floor_y := ground
+	for object in objects:
+		if int(object.type) == 2:
+			if x >= float(object.x) and x <= float(object.x) + float(object.width):
+				floor_y = minf(floor_y, float(object.top))
+	return floor_y
+
+func spawn_hazard() -> bool:
+	# Leave time for the rightmost player moving toward an incoming hazard.
+	var x := maxf(play_area.x + 35.0, play_area.x * 2.0 / 3.0 + 30.0 + (speed_for(active) + 240.0) * 1.35)
+	if province in MOUNTAINS and randf() < 0.55:
+		return try_spawn({"x": x, "type": 2, "region": province, "top": ground - randf_range(45.0, 105.0), "width": randf_range(105.0, 170.0)})
+	return try_spawn({"x": x, "type": 1, "region": province, "variant": randi_range(0, 3)})
+
+func try_spawn(candidate: Dictionary) -> bool:
+	var span := spawn_span(candidate)
+	for object in objects:
+		if (candidate.type == 0) == (object.type == 0):
+			continue
+		var other := spawn_span(object)
+		if span.x < other.y + PICKUP_CLEARANCE and span.y > other.x - PICKUP_CLEARANCE:
+			return false
+	objects.append(candidate)
+	return true
+
+func spawn_span(object: Dictionary) -> Vector2:
+	var x := float(object.x)
+	if object.type == 2:
+		return Vector2(x, x + float(object.width))
+	var half_width := 25.0 if object.type == 0 else 30.0
+	return Vector2(x - half_width, x + half_width)
+
+func melody(notes: Array, duration: float, loop: bool) -> AudioStreamWAV:
+	const RATE := 16000
+	var stream := AudioStreamWAV.new()
+	var samples := int(RATE * duration)
+	var data := PackedByteArray()
+	data.resize(samples * notes.size() * 2)
+	for n in notes.size():
+		var freq := 440.0 * pow(2.0, (float(notes[n]) - 69.0) / 12.0)
+		for i in samples:
+			var t := float(i) / RATE
+			var envelope := minf(t / 0.008, 1.0) * (1.0 - float(i) / samples)
+			var wave := sin(TAU * freq * t) + 0.24 * sin(TAU * freq * t * 2.0)
+			data.encode_s16((n * samples + i) * 2, int(10500.0 * wave * envelope))
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = RATE
+	stream.data = data
+	if loop:
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_end = samples * notes.size()
+	return stream
+
+func region_music() -> void:
+	var notes := [60, 64, 67, 64, 62, 65, 69, 65]
+	if province in MOUNTAINS:
+		notes = [57, 60, 64, 57, 67, 64, 62, 60]
+	elif province % 2 == 0:
+		notes = [62, 66, 69, 66, 64, 67, 71, 67]
+	music.stream = melody(notes, 0.26, true)
+	music.volume_db = -80.0 if music_muted else linear_to_db(maxf(0.001, music_level * 0.19))
+	music.stream_paused = false
+	music.play()
+
+func _draw() -> void:
+	var running := stage in ["entry", "run", "pause", "impact", "end"]
+	var colors: Array = PALETTES[province if running else 4]
+	var sky := Color(colors[0])
+	var screen := Rect2(Vector2.ZERO, play_area)
+	draw_rect(screen, sky)
+	draw_circle(Vector2(play_area.x * 0.77, play_area.y * 0.30), 48, Color("f8e9ab"))
+	var distance := travel if running else elapsed * 9.0
+	for layer in 3:
+		var base := ground - 155.0 + layer * 44.0
+		var color := Color(colors[1 if layer == 0 else 2]).darkened(layer * 0.12)
+		var polygon := PackedVector2Array([Vector2(-25, play_area.y)])
+		for x in range(-25, ceili(play_area.x) + 30, 15):
+			var value := (x + distance * (0.11 + layer * 0.12)) / (55.0 + layer * 9.0)
+			var amplitude := (76.0 if province in MOUNTAINS or not running else 29.0) - layer * 7.0
+			polygon.append(Vector2(x, base + sin(value) * amplitude + sin(value * 2.21) * amplitude * 0.32))
+		polygon.append(Vector2(play_area.x + 30, play_area.y))
+		draw_colored_polygon(polygon, color)
+	var grass_count := ceili((play_area.x + 60.0) / 47.0)
+	for i in grass_count:
+		var xx := fposmod(47.0 * i - distance * 0.64, grass_count * 47.0) - 30.0
+		var yy := ground - 42.0 + (i % 4) * 7.0
+		draw_line(Vector2(xx, yy + 17), Vector2(xx - 6, yy), Color(colors[2]).darkened(0.23), 3.0, true)
+		draw_line(Vector2(xx, yy + 17), Vector2(xx + 7, yy + 3), Color(colors[2]).darkened(0.23), 3.0, true)
+	var soil := Color(colors[3])
+	draw_rect(Rect2(0, ground, play_area.x, play_area.y - ground), soil)
+	draw_line(Vector2(0, ground), Vector2(play_area.x, ground), Color(colors[2]), 9)
+	var soil_count := ceili(play_area.x / 29.0)
+	for i in soil_count:
+		var xx := fposmod(i * 29.0 - distance, soil_count * 29.0)
+		var yy := ground + 11.0 + float((i * 23) % 68)
+		draw_line(Vector2(xx, yy), Vector2(xx + 11, yy + 3), soil.lightened(0.23), 2)
+	if not running:
+		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.43 if stage == "menu" else 0.72))
+		var profile: Dictionary = get_meta("preview", profiles[selected]) if stage == "profile" else profiles[selected]
+		if stage != "settings":
+			var preview := Vector2(155, 332) if stage == "profile" else Vector2(602, 382)
+			draw_capy(panel.position + preview, 2.9 if stage == "profile" else 4.0, profile, elapsed)
+		return
+	for object in objects:
+		var x := float(object.x)
+		if x > play_area.x and object.type != 0 and stage == "run":
+			var notice := Vector2(safe_area.end.x - 28.0, float(object.get("top", ground)) - 27.0)
+			draw_circle(notice, 18, Color("f4b657"))
+			draw_string(ThemeDB.fallback_font, notice + Vector2(-11, 7), "!", HORIZONTAL_ALIGNMENT_CENTER, 22, 21, INK)
+			continue
+		if x < -195.0 or x > play_area.x + 60.0:
+			continue
+		var y := ground_at(x)
+		var tint := Color(PALETTES[object.region][3])
+		match int(object.type):
+			0:
+				draw_circle(Vector2(x, y - 22), 25, Color(1.0, 0.84, 0.39, 0.33))
+				draw_capy(Vector2(x, y), 0.61, fresh(), active)
+			1:
+				match int(object.variant):
+					0:
+						draw_rect(Rect2(x - 24, y - 37, 48, 34), INK)
+						draw_rect(Rect2(x - 19, y - 31, 39, 27), tint.lightened(0.35))
+						draw_circle(Vector2(x + 14, y - 17), 10, tint.darkened(0.16))
+					1:
+						draw_colored_polygon(PackedVector2Array([Vector2(x - 28, y), Vector2(x - 16, y - 39), Vector2(x + 11, y - 48), Vector2(x + 27, y - 23), Vector2(x + 28, y)]), INK)
+						draw_colored_polygon(PackedVector2Array([Vector2(x - 21, y - 4), Vector2(x - 12, y - 34), Vector2(x + 9, y - 42), Vector2(x + 22, y - 20), Vector2(x + 23, y - 4)]), tint.lightened(0.38))
+					2:
+						draw_capy(Vector2(x, y), 0.74, {"coat": 3, "hair": 1}, active)
+					3:
+						draw_line(Vector2(x, y), Vector2(x, y - 42), INK, 16.0, true)
+						draw_line(Vector2(x - 12, y - 29), Vector2(x + 13, y - 20), INK, 12.0, true)
+						draw_line(Vector2(x, y), Vector2(x, y - 41), Color("859057"), 9.0, true)
+			2:
+				draw_rect(Rect2(x, float(object.top), float(object.width), ground - float(object.top)), tint)
+				draw_line(Vector2(x, ground), Vector2(x, float(object.top)), INK, 6.0)
+				draw_line(Vector2(x, float(object.top)), Vector2(x + float(object.width), float(object.top)), Color(PALETTES[object.region][2]), 7.0)
+	for i in mini(pack, 20):
+		if riders.is_empty():
+			break
+		var past := riders[mini(i, riders.size() - 1)]
+		var offset := Vector2((i % 5 - 2) * 7.0, -float(i / 5) * 6.0)
+		draw_capy(Vector2(hero.x, past.y) + offset, 0.40 + (i % 3) * 0.04, {"coat": i % 3}, active - i * 0.023)
+	if recoil > 0.0 or invulnerable <= 0.0 or int(active * 12.0) % 2 == 0:
+		var motion := CapybaraRig.Motion.RUN
+		var gait_time := (travel + intro * BASE_SPEED) / BASE_SPEED
+		var pose_time := gait_time
+		if recoil > 0.0:
+			motion = CapybaraRig.Motion.HIT
+			pose_time = hit_time
+		elif airborne:
+			motion = CapybaraRig.Motion.JUMP
+		elif landing_time < CapybaraRig.LAND_TIME:
+			motion = CapybaraRig.Motion.LAND
+			pose_time = landing_time
+		capybara.render(self, hero, 0.53, profiles[selected], motion, pose_time, vertical, gait_time)
+	if sign_time > 0.0 and stage in ["entry", "run"]:
+		var sign_origin := Vector2(safe_area.get_center().x - 212.0, safe_area.position.y + 76.0)
+		draw_rect(Rect2(sign_origin, Vector2(424, 56)), Color(INK, 0.94))
+		draw_string(ThemeDB.fallback_font, sign_origin + Vector2(18, 37), REGIONS[province], HORIZONTAL_ALIGNMENT_CENTER, 388.0, 27, PAPER)
+	if OS.has_feature("android") and stage == "run":
+		var center := joystick_center()
+		draw_circle(center, 55, Color(1, 1, 1, 0.17))
+		draw_circle(center + Vector2(clampf(knob.x, -35, 35), 0), 20, Color(PAPER, 0.7))
+	if stage in ["pause", "end"]:
+		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.76))
+
+func draw_capy(p: Vector2, scale_factor: float, costume: Dictionary, phase: float) -> void:
+	var motion := CapybaraRig.Motion.IDLE if scale_factor > 1.0 else CapybaraRig.Motion.RUN
+	capybara.render(self, p, scale_factor * 0.53, costume, motion, phase)
+
+
+func smoke() -> void:
+	start_run()
+	intro = 1.99
+	_physics_process(0.02)
+	assert(stage == "run")
+	spawn_at = INF
+	next_pickup = INF
+	for held_frames in [1, 12, 90]:
+		var highest_y := hero.y
+		for frame in 90:
+			jump_touch = 0 if frame < held_frames else -1
+			tick_run(1.0 / 60.0)
+			highest_y = minf(highest_y, hero.y)
+		assert(not airborne and is_equal_approx(hero.y, ground))
+		assert(highest_y >= jump_apex)
+		match held_frames:
+			1: assert(ground - highest_y >= 10.0 and ground - highest_y <= 30.0)
+			12: assert(ground - highest_y > 100.0 and highest_y > jump_apex + 25.0)
+			90: assert(highest_y <= jump_apex + 1.0)
+	jump_touch = -1
+	was_jump = false
+	var step_top := ground - 104.0
+	objects.append({"x": -50.0, "type": 2, "width": 600.0, "top": step_top, "region": province})
+	var highest_from_step := step_top
+	jump_touch = 0
+	for frame in 75:
+		tick_run(1.0 / 60.0)
+		highest_from_step = minf(highest_from_step, hero.y)
+	assert(highest_from_step >= jump_apex and highest_from_step <= jump_apex + 1.0)
+	assert(not airborne and is_equal_approx(hero.y, step_top))
+	jump_touch = -1
+	was_jump = false
+	objects.clear()
+	hero.y = ground
+	assert(try_spawn({"x": 450.0, "type": 2, "width": 150.0, "top": 550.0}))
+	assert(not try_spawn({"x": 690.0, "type": 0}))
+	assert(try_spawn({"x": 740.0, "type": 0}))
+	assert(not try_spawn({"x": 825.0, "type": 1}))
+	assert(try_spawn({"x": 890.0, "type": 1}))
+	objects.clear()
+	assert(route.size() == 24)
+	var distinct := {}
+	for item in route:
+		distinct[item] = true
+	assert(distinct.size() == 24)
+	assert(is_equal_approx(speed_for(75.0), 205.0))
+	active = 74.99
+	tick_run(0.02)
+	assert(region_step == 1)
+	objects.clear()
+	objects.append({"x": hero.x, "type": 0, "region": province})
+	objects.append({"x": hero.x, "type": 1, "region": province, "variant": 1})
+	tick_run(0.01)
+	assert(stage == "run" and pack == 0 and invulnerable > 0.0)
+	assert(recoil == CapybaraRig.HIT_TIME)
+	var impact_x := hero.x
+	tick_run(0.05)
+	assert(hero.x < impact_x and hit_time > 0.0)
+	recoil = 0.0
+	airborne = true
+	hero.y = ground_at(hero.x) - 1.0
+	vertical = 180.0
+	tick_run(0.02)
+	assert(not airborne and is_zero_approx(landing_time))
+	tick_run(CapybaraRig.LAND_TIME)
+	assert(is_equal_approx(landing_time, CapybaraRig.LAND_TIME))
+	pause_run()
+	var frozen := active
+	_physics_process(0.05)
+	assert(active == frozen)
+	stage = "run"
+	active = 1799.99
+	region_step = 23
+	tick_run(0.02)
+	assert(region_step == 24 and profiles[selected].glory)
+	assert(is_equal_approx(speed_for(1800.0), speed_for(3600.0)))
+	invulnerable = 0.0
+	objects.append({"x": hero.x, "type": 1, "region": province, "variant": 1})
+	tick_run(0.01)
+	assert(stage == "impact")
+	_physics_process(CapybaraRig.HIT_TIME)
+	assert(stage == "end")
+	show_profiles()
+	show_settings()
+	show_menu()
+	await get_tree().process_frame
+	print("CapybaRUN smoke OK")
+	get_tree().quit()
