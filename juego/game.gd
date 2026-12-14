@@ -15,6 +15,9 @@ const INK := Color("282922")
 const PAPER := Color("fff2cb")
 const BASE_SPEED := 200.0
 const SECTION := 75.0
+const MAX_SPEED_STEPS := 24
+const DUST_LIFETIME := 0.32
+const DUST_INTERVAL := 0.095
 const LAYOUT_SIZE := Vector2(800, 540)
 const GROUND_MARGIN := 92.0
 const JUMP_GRAVITY := 1300.0
@@ -71,6 +74,8 @@ var jingle: AudioStreamPlayer
 var music: AudioStreamPlayer
 var test_mode := false
 var capybara := CapybaraRig.new()
+var dust_puffs: Array[Vector3] = []
+var dust_cooldown := 0.0
 
 func _ready() -> void:
 	randomize()
@@ -106,6 +111,8 @@ func update_layout() -> void:
 	# Keep the running surface fixed relative to the bottom during a resize.
 	var new_ground := play_area.y - GROUND_MARGIN
 	var shift := new_ground - ground
+	if not is_zero_approx(shift):
+		dust_puffs.clear()
 	ground = new_ground
 	jump_apex = play_area.y * 0.5
 	hero.y += shift
@@ -333,6 +340,8 @@ func start_run() -> void:
 	hero = Vector2(30, ground)
 	objects.clear()
 	riders.clear()
+	dust_puffs.clear()
+	dust_cooldown = 0.0
 	new_route()
 	province = route[0]
 	sign_time = 3.5
@@ -443,10 +452,30 @@ func _physics_process(dt: float) -> void:
 		tick_hit(dt)
 		if hit_time >= CapybaraRig.HIT_TIME:
 			finish()
+	if stage in ["entry", "run"]:
+		tick_dust(dt)
 	queue_redraw()
 
 func speed_for(seconds: float) -> float:
-	return BASE_SPEED * pow(1.025, mini(int(seconds / SECTION), 24))
+	return BASE_SPEED * pow(1.025, mini(int(seconds / SECTION), MAX_SPEED_STEPS))
+
+func tick_dust(dt: float) -> void:
+	# Puff coordinates are independent of the player after emission. Z stores age.
+	var scroll := speed_for(active) * 0.34 * dt
+	for i in range(dust_puffs.size() - 1, -1, -1):
+		var puff := dust_puffs[i]
+		puff.z += dt
+		if puff.z >= DUST_LIFETIME:
+			dust_puffs.remove_at(i)
+		else:
+			dust_puffs[i] = puff - Vector3(scroll, 20.0 * dt, 0.0)
+	if airborne or recoil > 0.0:
+		dust_cooldown = 0.0
+		return
+	dust_cooldown -= dt
+	if dust_cooldown <= 0.0:
+		dust_puffs.append(Vector3(hero.x - 36.0, hero.y - 5.0, 0.0))
+		dust_cooldown += DUST_INTERVAL
 
 func change_region(step: int) -> void:
 	region_step = step
@@ -529,6 +558,8 @@ func tick_run(dt: float) -> void:
 				else:
 					impact = true
 	if impact and invulnerable <= 0.0:
+		dust_puffs.clear()
+		dust_cooldown = 0.0
 		hit_time = 0.0
 		recoil = CapybaraRig.HIT_TIME
 		step_recoil = step_impact and pack > 0
@@ -698,6 +729,7 @@ func _draw() -> void:
 				draw_rect(Rect2(x, float(object.top), float(object.width), ground - float(object.top)), tint)
 				draw_line(Vector2(x, ground), Vector2(x, float(object.top)), INK, 6.0)
 				draw_line(Vector2(x, float(object.top)), Vector2(x + float(object.width), float(object.top)), Color(PALETTES[object.region][2]), 7.0)
+	draw_dust()
 	for i in mini(pack, 20):
 		if riders.is_empty():
 			break
@@ -727,6 +759,20 @@ func _draw() -> void:
 		draw_circle(center + Vector2(clampf(knob.x, -35, 35), 0), 20, Color(PAPER, 0.7))
 	if stage in ["pause", "end"]:
 		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.76))
+
+func draw_dust() -> void:
+	var top_speed := speed_for(SECTION * MAX_SPEED_STEPS)
+	var intensity := inverse_lerp(BASE_SPEED, top_speed, speed_for(active))
+	for puff in dust_puffs:
+		var progress := puff.z / DUST_LIFETIME
+		var radius := lerpf(3.2, 6.8, intensity) * lerpf(0.7, 1.45, progress)
+		var opacity := lerpf(0.38, 0.76, intensity) * (1.0 - progress)
+		var tint := Color("efd1a2")
+		tint.a = opacity
+		var center := Vector2(puff.x, puff.y)
+		draw_circle(center, radius, tint, true, -1.0, true)
+		draw_circle(center + Vector2(radius * 0.7, radius * 0.38), radius * 0.62, tint, true, -1.0, true)
+		draw_circle(center + Vector2(-radius * 0.68, radius * 0.2), radius * 0.5, tint, true, -1.0, true)
 
 func draw_capy(p: Vector2, scale_factor: float, costume: Dictionary, phase: float) -> void:
 	var motion := CapybaraRig.Motion.IDLE if scale_factor > 1.0 else CapybaraRig.Motion.RUN
@@ -783,11 +829,15 @@ func smoke() -> void:
 	tick_run(0.02)
 	assert(region_step == 1)
 	objects.clear()
+	tick_dust(DUST_INTERVAL)
+	assert(not dust_puffs.is_empty())
 	objects.append({"x": hero.x, "type": 0, "region": province})
 	objects.append({"x": hero.x, "type": 1, "region": province, "variant": 1})
 	tick_run(0.01)
 	assert(stage == "run" and pack == 0 and invulnerable > 0.0)
 	assert(recoil == CapybaraRig.HIT_TIME)
+	tick_dust(DUST_INTERVAL)
+	assert(dust_puffs.is_empty())
 	var impact_x := hero.x
 	tick_run(0.05)
 	assert(hero.x < impact_x and hit_time > 0.0)
@@ -797,6 +847,8 @@ func smoke() -> void:
 	vertical = 180.0
 	tick_run(0.02)
 	assert(not airborne and is_zero_approx(landing_time))
+	tick_dust(DUST_INTERVAL)
+	assert(not dust_puffs.is_empty())
 	tick_run(CapybaraRig.LAND_TIME)
 	assert(is_equal_approx(landing_time, CapybaraRig.LAND_TIME))
 	pause_run()
