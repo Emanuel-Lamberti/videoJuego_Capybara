@@ -1,14 +1,6 @@
 extends Control
 
 const REGIONS := ["Buenos Aires", "Catamarca", "Chaco", "Chubut", "Córdoba", "Corrientes", "Entre Ríos", "Formosa", "Jujuy", "La Pampa", "La Rioja", "Mendoza", "Misiones", "Neuquén", "Río Negro", "Salta", "San Juan", "San Luis", "Santa Cruz", "Santa Fe", "Santiago del Estero", "Tierra del Fuego", "Tucumán", "CABA"]
-const PALETTES := [
-	["dccd87","809451","4d623b","423027"], ["ead1a0","bf8557","a66b45","775140"], ["eed09d","8f9754","687639","62402c"], ["c5dae0","8c9382","6e7973","57524d"],
-	["d7d0a9","93916e","69684e","514837"], ["b6d6bc","609b83","42785f","39483b"], ["d7deb4","9cbc71","617942","554034"], ["d4d49e","79a16d","4f8152","574337"],
-	["edd0a0","b47a68","9b634e","684940"], ["ecd29b","a49259","707341","5a4931"], ["ecc79a","b3654c","9b493b","783d31"], ["dfcfac","a0846e","82745f","624c42"],
-	["b8d7ac","4b8960","437142","853e2c"], ["c8d9db","70847a","536b5c","484b46"], ["c4d5da","839798","576967","4c544c"], ["ead6a4","a97f62","7b7b48","6b4e38"],
-	["e6d3ad","b1a08b","937b67","6d5d50"], ["e8cda4","a47d63","7d7754","654a38"], ["c6dbe1","8e9d9a","6c7f7e","565f5e"], ["cbdbb8","789f75","518063","4a4434"],
-	["efd7a1","a59755","7e803d","674a32"], ["b6cbd6","6d858a","4a686d","454e52"], ["c3d5b1","6e9c6d","497749","51493a"], ["c9d8d5","8b9caa","647a78","575859"]
-]
 const MOUNTAINS := [1,3,4,8,10,11,13,14,15,16,17,18,21,22]
 const RIVER_REGIONS := [2, 5, 6, 7, 12, 19] # Chaco, Corrientes, Entre Ríos, Formosa, Misiones, Santa Fe.
 const URBAN_REGION := 23 # CABA.
@@ -27,6 +19,7 @@ const HAZARD_TEXTURES := {
 	&"trash": preload("res://obstacles/trash.svg"),
 }
 const RegionalFauna = preload("res://obstacles/regional_fauna.gd")
+const StageScenery = preload("res://scenery/stage_scenery.gd")
 const FAUNA_CHANCE := 0.35
 const CapybaraRig = preload("res://player/capybara_rig.gd")
 const INK := Color("282922")
@@ -48,6 +41,7 @@ const SAVE := "user://profiles.json"
 var stage := "menu"
 var route: Array = []
 var province := 0
+var outgoing_province := -1
 var active := 0.0
 var intro := 0.0
 var elapsed := 0.0
@@ -93,12 +87,14 @@ var jingle: AudioStreamPlayer
 var music: AudioStreamPlayer
 var test_mode := false
 var capybara := CapybaraRig.new()
+var scenery := StageScenery.new()
 var dust_puffs: Array[Vector3] = []
 var dust_cooldown := 0.0
 
 func _ready() -> void:
 	randomize()
 	load_profile()
+	add_child(scenery)
 	panel = Control.new()
 	panel.size = LAYOUT_SIZE
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -334,7 +330,12 @@ func show_account() -> void:
 func new_route(previous: int = -1) -> void:
 	route = range(REGIONS.size())
 	route.shuffle()
-	if route[0] == previous:
+	if previous < 0 and "--santa-fe" in OS.get_cmdline_user_args():
+		var santa_fe := REGIONS.find("Santa Fe")
+		var slot := route.find(santa_fe)
+		route[slot] = route[0]
+		route[0] = santa_fe
+	elif route[0] == previous:
 		var swap = route[1]
 		route[1] = previous
 		route[0] = swap
@@ -347,6 +348,7 @@ func start_run() -> void:
 	score = 0.0
 	pack = 0
 	region_step = 0
+	outgoing_province = -1
 	height_above = 0.0
 	vertical = 0.0
 	recoil = 0.0
@@ -497,6 +499,7 @@ func tick_dust(dt: float) -> void:
 		dust_cooldown += DUST_INTERVAL
 
 func change_region(step: int) -> void:
+	outgoing_province = province
 	region_step = step
 	var slot := step % REGIONS.size()
 	if slot == 0:
@@ -517,6 +520,9 @@ func tick_run(dt: float) -> void:
 	score += (active - split) * 1000.0 * speed_for(active) / BASE_SPEED * weight
 	if end_step != region_step:
 		change_region(end_step)
+	var prefetch_at := (region_step + 1) * SECTION - 4.0
+	if old_active < prefetch_at and active >= prefetch_at:
+		scenery.prefetch(route[(region_step + 1) % REGIONS.size()], play_area.x)
 	var step := speed_for(active) * dt
 	travel += step
 	invulnerable = maxf(0.0, invulnerable - dt)
@@ -700,36 +706,12 @@ func region_music() -> void:
 
 func _draw() -> void:
 	var running := stage in ["entry", "run", "pause", "impact", "end"]
-	var colors: Array = PALETTES[province if running else 4]
-	var sky := Color(colors[0])
 	var screen := Rect2(Vector2.ZERO, play_area)
-	draw_rect(screen, sky)
-	draw_circle(Vector2(play_area.x * 0.77, play_area.y * 0.30), 48, Color("f8e9ab"))
 	var distance := travel if running else elapsed * 9.0
-	for layer in 3:
-		var base := ground - 155.0 + layer * 44.0
-		var color := Color(colors[1 if layer == 0 else 2]).darkened(layer * 0.12)
-		var polygon := PackedVector2Array([Vector2(-25, play_area.y)])
-		for x in range(-25, ceili(play_area.x) + 30, 15):
-			var value := (x + distance * (0.11 + layer * 0.12)) / (55.0 + layer * 9.0)
-			var amplitude := (76.0 if province in MOUNTAINS or not running else 29.0) - layer * 7.0
-			polygon.append(Vector2(x, base + sin(value) * amplitude + sin(value * 2.21) * amplitude * 0.32))
-		polygon.append(Vector2(play_area.x + 30, play_area.y))
-		draw_colored_polygon(polygon, color)
-	var grass_count := ceili((play_area.x + 60.0) / 47.0)
-	for i in grass_count:
-		var xx := fposmod(47.0 * i - distance * 0.64, grass_count * 47.0) - 30.0
-		var yy := ground - 42.0 + (i % 4) * 7.0
-		draw_line(Vector2(xx, yy + 17), Vector2(xx - 6, yy), Color(colors[2]).darkened(0.23), 3.0, true)
-		draw_line(Vector2(xx, yy + 17), Vector2(xx + 7, yy + 3), Color(colors[2]).darkened(0.23), 3.0, true)
-	var soil := Color(colors[3])
-	draw_rect(Rect2(0, ground, play_area.x, play_area.y - ground), soil)
-	draw_line(Vector2(0, ground), Vector2(play_area.x, ground), Color(colors[2]), 9)
-	var soil_count := ceili(play_area.x / 29.0)
-	for i in soil_count:
-		var xx := fposmod(i * 29.0 - distance, soil_count * 29.0)
-		var yy := ground + 11.0 + float((i * 23) % 68)
-		draw_line(Vector2(xx, yy), Vector2(xx + 11, yy + 3), soil.lightened(0.23), 2)
+	var scenery_region := province if running else 4
+	var section_time := active - region_step * SECTION if running else 0.0
+	var previous := outgoing_province if running else -1
+	scenery.show_region(scenery_region, previous, play_area, ground, section_time, SECTION, distance)
 	if not running:
 		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.43 if stage == "menu" else 0.72))
 		var profile: Dictionary = get_meta("preview", profiles[selected]) if stage == "profile" else profiles[selected]
@@ -790,8 +772,9 @@ func _draw() -> void:
 		capybara.render(self, hero, 0.53, profiles[selected], motion, pose_time, vertical, gait_time)
 	if sign_time > 0.0 and stage in ["entry", "run"]:
 		var sign_origin := Vector2(safe_area.get_center().x - 212.0, safe_area.position.y + 76.0)
-		draw_rect(Rect2(sign_origin, Vector2(424, 56)), Color(INK, 0.94))
-		draw_string(ThemeDB.fallback_font, sign_origin + Vector2(18, 37), REGIONS[province], HORIZONTAL_ALIGNMENT_CENTER, 388.0, 27, PAPER)
+		var sign_opacity := smoothstep(0.0, 0.45, minf(sign_time, 3.5 - sign_time))
+		draw_rect(Rect2(sign_origin, Vector2(424, 56)), Color(INK, 0.94 * sign_opacity))
+		draw_string(ThemeDB.fallback_font, sign_origin + Vector2(18, 37), REGIONS[province], HORIZONTAL_ALIGNMENT_CENTER, 388.0, 27, Color(PAPER, sign_opacity))
 	if OS.has_feature("android") and stage == "run":
 		var center := joystick_center()
 		draw_circle(center, 55, Color(1, 1, 1, 0.17))
@@ -819,6 +802,30 @@ func draw_capy(p: Vector2, scale_factor: float, costume: Dictionary, phase: floa
 
 
 func smoke() -> void:
+	assert(StageScenery.KEYS.size() == REGIONS.size())
+	assert(StageScenery.GroundArt.BY_PROVINCE.size() == REGIONS.size())
+	assert(is_zero_approx(StageScenery.offset_for(960.0, 0.0)))
+	assert(is_equal_approx(StageScenery.offset_for(960.0, 1.0), StageScenery.PANORAMA_WIDTH - 960.0))
+	assert(is_equal_approx(StageScenery.offset_for(960.0, 0.5) + 480.0, StageScenery.PANORAMA_WIDTH * 0.5))
+	assert(StageScenery.camera_progress(SECTION, SECTION) < 1.0)
+	assert(is_equal_approx(StageScenery.camera_progress(SECTION + StageScenery.TRANSITION_TIME, SECTION), 1.0))
+	for region in REGIONS.size():
+		for tile in StageScenery.TILE_COUNT:
+			assert(ResourceLoader.exists(StageScenery.tile_path(region, tile)))
+	for width in [800.0, 960.0, 1170.0]:
+		scenery.show_region(19, 0, Vector2(width, 540), ground, 1.6, SECTION, 200.0)
+		assert(is_equal_approx(scenery.blend, 0.5))
+		var covered := 0.0
+		var road_covered := 0.0
+		for strip in scenery.strips:
+			if strip.visible:
+				if is_equal_approx(strip.position.y, ground):
+					road_covered += strip.size.x
+				else:
+					covered += strip.size.x
+		assert(is_equal_approx(covered, width))
+		assert(is_equal_approx(road_covered, width))
+	assert(scenery.get_tile(19, 3).get_size() == StageScenery.TEXTURE_SIZE)
 	assert(RegionalFauna.BY_PROVINCE.size() == REGIONS.size() - 1)
 	for region in REGIONS:
 		if region == "CABA":
@@ -830,6 +837,8 @@ func smoke() -> void:
 	assert(RegionalFauna.make_hazard(&"nandu", 0).height > RegionalFauna.make_hazard(&"choique", 0).height)
 	assert(RegionalFauna.make_hazard(&"yaguarete", 0).width > RegionalFauna.make_hazard(&"tapir", 0).width)
 	start_run()
+	if "--santa-fe" in OS.get_cmdline_user_args():
+		assert(REGIONS[province] == "Santa Fe")
 	intro = 1.99
 	_physics_process(0.02)
 	assert(stage == "run")
