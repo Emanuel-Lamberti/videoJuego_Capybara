@@ -39,6 +39,7 @@ const DUST_INTERVAL := 0.095
 const LAYOUT_SIZE := Vector2(800, 540)
 const GROUND_MARGIN := 92.0
 const JUMP_GRAVITY := 1300.0
+const FALL_GRAVITY := 1100.0
 const JUMP_RELEASE_SPEED := 165.0
 const PICKUP_CLEARANCE := 90.0
 const SPAWN_RETRY := 0.15
@@ -539,13 +540,12 @@ func tick_run(dt: float) -> void:
 	if airborne:
 		if not held:
 			vertical = maxf(vertical, -JUMP_RELEASE_SPEED)
-		hero.y += (vertical + 0.5 * JUMP_GRAVITY * dt) * dt
-		vertical += JUMP_GRAVITY * dt
+		var gravity := JUMP_GRAVITY if vertical < 0.0 else FALL_GRAVITY
+		hero.y += (vertical + 0.5 * gravity * dt) * dt
+		vertical += gravity * dt
 		if hero.y < jump_apex:
 			hero.y = jump_apex
 			vertical = maxf(0.0, vertical)
-	else:
-		hero.y = ground_y
 	if active >= spawn_at:
 		var spawned := spawn_hazard()
 		spawn_at = active + (randf_range(2.0, 2.7) if spawned else SPAWN_RETRY)
@@ -593,7 +593,11 @@ func tick_run(dt: float) -> void:
 		pack = 0
 		invulnerable = 2.0 + recoil
 	var floor_y := ground_at(hero.x)
-	if not airborne or hero.y >= floor_y:
+	if not airborne and hero.y < floor_y:
+		# Keep the current height when the platform scrolls out from under the player.
+		airborne = true
+		vertical = 0.0
+	elif not airborne or hero.y >= floor_y:
 		if airborne and vertical >= 0.0:
 			landing_time = 0.0
 		hero.y = floor_y
@@ -779,7 +783,7 @@ func _draw() -> void:
 			motion = CapybaraRig.Motion.HIT
 			pose_time = hit_time
 		elif airborne:
-			motion = CapybaraRig.Motion.JUMP
+			motion = CapybaraRig.Motion.JUMP if vertical < 0.0 else CapybaraRig.Motion.FALL
 		elif landing_time < CapybaraRig.LAND_TIME:
 			motion = CapybaraRig.Motion.LAND
 			pose_time = landing_time
@@ -856,6 +860,18 @@ func smoke() -> void:
 	assert(not airborne and is_equal_approx(hero.y, step_top))
 	jump_touch = -1
 	was_jump = false
+	objects.clear()
+	objects.append({"x": hero.x - 89.0, "type": 2, "width": 90.0, "top": step_top})
+	tick_run(1.0 / 60.0)
+	assert(airborne and is_equal_approx(hero.y, step_top))
+	var fall_frames := 0
+	while airborne and fall_frames < 60:
+		var previous_y := hero.y
+		tick_run(1.0 / 60.0)
+		assert(hero.y >= previous_y)
+		fall_frames += 1
+	assert(fall_frames >= 20 and fall_frames <= 32)
+	assert(not airborne and is_equal_approx(hero.y, ground) and is_zero_approx(landing_time))
 	objects.clear()
 	hero.y = ground
 	assert(try_spawn({"x": 450.0, "type": 2, "width": 150.0, "top": 550.0}))

@@ -35,7 +35,8 @@ func _initialize() -> void:
 		return
 	var motions := {
 		"carrera": [Rig.Motion.RUN, 8, 1.0 / 3.0],
-		"salto": [Rig.Motion.JUMP, 6, 0.65],
+		"salto": [Rig.Motion.JUMP, 6, 0.52],
+		"descenso": [Rig.Motion.FALL, 6, 0.57],
 		"aterrizaje": [Rig.Motion.LAND, 4, Rig.LAND_TIME],
 		"golpe": [Rig.Motion.HIT, 8, Rig.HIT_TIME],
 	}
@@ -48,7 +49,11 @@ func _initialize() -> void:
 		for frame in count:
 			var progress := float(frame) / float(count if motion == Rig.Motion.RUN else count - 1)
 			var feet := FEET + Vector2(frame * CELL.x, 0)
-			var vertical := lerpf(-835.0, 835.0, progress)
+			var vertical := 0.0
+			if motion == Rig.Motion.JUMP:
+				vertical = lerpf(-835.0, 0.0, progress)
+			elif motion == Rig.Motion.FALL:
+				vertical = lerpf(0.0, 580.0, progress)
 			if motion == Rig.Motion.HIT:
 				feet.x -= minf(progress * 2.0, 1.0) * 14.0
 			rig.render(null, feet, 1.0, {}, motion, progress * duration, vertical, progress * duration)

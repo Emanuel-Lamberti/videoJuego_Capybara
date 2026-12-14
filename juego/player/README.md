@@ -5,7 +5,8 @@ Las láminas PNG de `sprites/` tienen fondo transparente. Cada celda mide **224 
 | Lámina | Fotogramas | Uso |
 | --- | ---: | --- |
 | `carrera.png` | 8 | Ciclo de aproximadamente 0,33 s, con las cuatro patas desfasadas y un cabeceo suave. |
-| `salto.png` | 6 | Del impulso a la caída. La altura la controla la física del juego. |
+| `salto.png` | 6 | Del impulso al punto más alto. La altura la controla la física del juego. |
+| `descenso.png` | 6 | Las patas se extienden hacia el suelo antes del aterrizaje. |
 | `aterrizaje.png` | 4 | Compresión y recuperación en 0,18 s. En el juego, la pose recupera la fase de carrera que corresponda. |
 | `golpe.png` | 8 | Retroceso y rebote de 0,52 s con ojos cerrados y boca abierta. |
 

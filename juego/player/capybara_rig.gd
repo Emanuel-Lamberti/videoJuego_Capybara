@@ -1,7 +1,7 @@
 extends RefCounted
 ## Compositor de sprites rígidos. La raíz está en el suelo y el arte mira a la derecha.
 
-enum Motion { IDLE, RUN, JUMP, LAND, HIT }
+enum Motion { IDLE, RUN, JUMP, LAND, HIT, FALL }
 
 const LAND_TIME := 0.18
 const HIT_TIME := 0.52
@@ -15,6 +15,8 @@ const HEAD := Vector2(70, 51)
 const REAR := Vector2(28, 83)
 const FRONT := Vector2(80, 87)
 const TAIL := Vector2(17, 60)
+const AIR_TUCK := Vector4(-0.08, -0.08, -0.07, -0.11)
+const FEET_FORWARD := Vector4(0.18, -0.32, 0.25, -0.42)
 const TEXTURES := {
 	&"torso": preload("res://player/pieces/torso.svg"),
 	&"tail": preload("res://player/pieces/tail.svg"),
@@ -60,15 +62,22 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 			offset.y = bob
 			head = nod
 		Motion.JUMP:
-			var push := clampf(-rise / 835.0, -1.0, 1.0)
-			limbs = Vector4(-0.38, -0.55, -0.56, -0.75).lerp(Vector4(0.22, 0.38, 0.42, 0.53), (1.0 + push) * 0.5)
+			var push := clampf(-rise / 835.0, 0.0, 1.0)
+			limbs = AIR_TUCK.lerp(Vector4(0.22, 0.38, 0.42, 0.53), push)
 			pitch = -0.19 * push
 			head = pitch * 0.32
+		Motion.FALL:
+			var reach := smoothstep(0.0, 400.0, rise)
+			limbs = AIR_TUCK.lerp(FEET_FORWARD, reach)
+			pitch = 0.075 * reach
+			head = 0.055 * reach
+			stretch = Vector2(1.0 - reach * 0.025, 1.0 + reach * 0.045)
 		Motion.LAND:
 			var recovery := clampf(time / LAND_TIME, 0.0, 1.0)
 			var squash := 1.0 - recovery
 			stretch = Vector2(1.0 + squash * 0.12, 1.0 - squash * 0.16)
-			limbs = Vector4(0.38, -0.37, -0.28, 0.30).lerp(gait, recovery)
+			limbs = FEET_FORWARD.lerp(gait, recovery)
+			pitch = 0.075 * squash
 			offset.y = bob * recovery
 			head = lerpf(squash * 0.11, nod, recovery)
 		Motion.HIT:
