@@ -10,6 +10,22 @@ const PALETTES := [
 	["efd7a1","a59755","7e803d","674a32"], ["b6cbd6","6d858a","4a686d","454e52"], ["c3d5b1","6e9c6d","497749","51493a"], ["c9d8d5","8b9caa","647a78","575859"]
 ]
 const MOUNTAINS := [1,3,4,8,10,11,13,14,15,16,17,18,21,22]
+const RIVER_REGIONS := [2, 5, 6, 7, 12, 19] # Chaco, Corrientes, Entre Ríos, Formosa, Misiones, Santa Fe.
+const URBAN_REGION := 23 # CABA.
+const GENERAL_HAZARDS := [&"crate", &"log", &"rock", &"mound"]
+const RIVER_HAZARDS := [&"stream", &"tree"]
+const URBAN_HAZARDS := [&"cardboard", &"cans", &"trash"]
+const HAZARD_TEXTURES := {
+	&"crate": preload("res://obstacles/crate.svg"),
+	&"log": preload("res://obstacles/log.svg"),
+	&"rock": preload("res://obstacles/rock.svg"),
+	&"mound": preload("res://obstacles/mound.svg"),
+	&"stream": preload("res://obstacles/stream.svg"),
+	&"tree": preload("res://obstacles/tree.svg"),
+	&"cardboard": preload("res://obstacles/cardboard.svg"),
+	&"cans": preload("res://obstacles/cans.svg"),
+	&"trash": preload("res://obstacles/trash.svg"),
+}
 const CapybaraRig = preload("res://player/capybara_rig.gd")
 const INK := Color("282922")
 const PAPER := Color("fff2cb")
@@ -551,12 +567,17 @@ func tick_run(dt: float) -> void:
 				if old_x >= previous_x and object.x < hero.x and hero.y > float(object.top) + 4.0:
 					impact = true
 					step_impact = true
-			elif absf(object.x - hero.x) < (25.0 if type == 0 else 28.0) and absf(ground_at(object.x) - hero.y) < (43.0 if type == 0 else 52.0):
-				objects.remove_at(i)
-				if type == 0:
-					pack += 1
-				else:
+			elif type == 3:
+				var span := spawn_span(object)
+				if not object.get("crossed", false) and hero.x >= span.x and hero.x <= span.y and hero.y >= ground - 2.0:
+					object.crossed = true
 					impact = true
+			elif type == 0 and absf(object.x - hero.x) < 25.0 and absf(ground_at(object.x) - hero.y) < 43.0:
+				objects.remove_at(i)
+				pack += 1
+			elif type == 1 and absf(object.x - hero.x) < float(object.get("width", 56.0)) * 0.5 and hero.y > ground_at(object.x) - float(object.get("height", 52.0)):
+				objects.remove_at(i)
+				impact = true
 	if impact and invulnerable <= 0.0:
 		dust_puffs.clear()
 		dust_cooldown = 0.0
@@ -602,9 +623,21 @@ func ground_at(x: float) -> float:
 func spawn_hazard() -> bool:
 	# Leave time for the rightmost player moving toward an incoming hazard.
 	var x := maxf(play_area.x + 35.0, play_area.x * 2.0 / 3.0 + 30.0 + (speed_for(active) + 240.0) * 1.35)
+	var choices := GENERAL_HAZARDS.duplicate()
+	if province in RIVER_REGIONS:
+		choices.append_array(RIVER_HAZARDS)
+	elif province == URBAN_REGION:
+		choices.append_array(URBAN_HAZARDS)
+	var sprite: StringName = choices.pick_random()
 	if province in MOUNTAINS and randf() < 0.55:
-		return try_spawn({"x": x, "type": 2, "region": province, "top": ground - randf_range(45.0, 105.0), "width": randf_range(105.0, 170.0)})
-	return try_spawn({"x": x, "type": 1, "region": province, "variant": randi_range(0, 3)})
+		sprite = &"mound"
+	if sprite == &"mound":
+		var height := randf_range(45.0, 105.0) if province in MOUNTAINS else randf_range(33.0, 50.0)
+		return try_spawn({"x": x, "type": 2, "sprite": sprite, "top": ground - height, "width": randf_range(105.0, 170.0)})
+	var texture: Texture2D = HAZARD_TEXTURES[sprite]
+	var size := texture.get_size() * 0.26
+	var type := 3 if sprite == &"stream" else 1
+	return try_spawn({"x": x, "type": type, "sprite": sprite, "width": size.x, "height": size.y})
 
 func try_spawn(candidate: Dictionary) -> bool:
 	var span := spawn_span(candidate)
@@ -621,7 +654,7 @@ func spawn_span(object: Dictionary) -> Vector2:
 	var x := float(object.x)
 	if object.type == 2:
 		return Vector2(x, x + float(object.width))
-	var half_width := 25.0 if object.type == 0 else 30.0
+	var half_width := 25.0 if object.type == 0 else float(object.get("width", 60.0)) * 0.5
 	return Vector2(x - half_width, x + half_width)
 
 func melody(notes: Array, duration: float, loop: bool) -> AudioStreamWAV:
@@ -697,38 +730,29 @@ func _draw() -> void:
 		return
 	for object in objects:
 		var x := float(object.x)
-		if x > play_area.x and object.type != 0 and stage == "run":
+		var span := spawn_span(object)
+		if span.x > play_area.x and object.type != 0 and stage == "run":
 			var notice := Vector2(safe_area.end.x - 28.0, float(object.get("top", ground)) - 27.0)
 			draw_circle(notice, 18, Color("f4b657"))
 			draw_string(ThemeDB.fallback_font, notice + Vector2(-11, 7), "!", HORIZONTAL_ALIGNMENT_CENTER, 22, 21, INK)
 			continue
-		if x < -195.0 or x > play_area.x + 60.0:
+		if span.y < 0.0 or span.x > play_area.x:
 			continue
 		var y := ground_at(x)
-		var tint := Color(PALETTES[object.region][3])
 		match int(object.type):
 			0:
 				draw_circle(Vector2(x, y - 22), 25, Color(1.0, 0.84, 0.39, 0.33))
 				draw_capy(Vector2(x, y), 0.61, fresh(), active)
 			1:
-				match int(object.variant):
-					0:
-						draw_rect(Rect2(x - 24, y - 37, 48, 34), INK)
-						draw_rect(Rect2(x - 19, y - 31, 39, 27), tint.lightened(0.35))
-						draw_circle(Vector2(x + 14, y - 17), 10, tint.darkened(0.16))
-					1:
-						draw_colored_polygon(PackedVector2Array([Vector2(x - 28, y), Vector2(x - 16, y - 39), Vector2(x + 11, y - 48), Vector2(x + 27, y - 23), Vector2(x + 28, y)]), INK)
-						draw_colored_polygon(PackedVector2Array([Vector2(x - 21, y - 4), Vector2(x - 12, y - 34), Vector2(x + 9, y - 42), Vector2(x + 22, y - 20), Vector2(x + 23, y - 4)]), tint.lightened(0.38))
-					2:
-						draw_capy(Vector2(x, y), 0.74, {"coat": 3, "hair": 1}, active)
-					3:
-						draw_line(Vector2(x, y), Vector2(x, y - 42), INK, 16.0, true)
-						draw_line(Vector2(x - 12, y - 29), Vector2(x + 13, y - 20), INK, 12.0, true)
-						draw_line(Vector2(x, y), Vector2(x, y - 41), Color("859057"), 9.0, true)
+				var texture: Texture2D = HAZARD_TEXTURES[object.get("sprite", &"crate")]
+				var height := float(object.get("height", 42.0))
+				draw_texture_rect(texture, Rect2(span.x, y - height, span.y - span.x, height), false)
 			2:
-				draw_rect(Rect2(x, float(object.top), float(object.width), ground - float(object.top)), tint)
-				draw_line(Vector2(x, ground), Vector2(x, float(object.top)), INK, 6.0)
-				draw_line(Vector2(x, float(object.top)), Vector2(x + float(object.width), float(object.top)), Color(PALETTES[object.region][2]), 7.0)
+				var top := float(object.top)
+				draw_texture_rect(HAZARD_TEXTURES[&"mound"], Rect2(x, top, float(object.width), ground - top), false)
+			3:
+				var height := float(object.height)
+				draw_texture_rect(HAZARD_TEXTURES[&"stream"], Rect2(span.x, ground - height * 0.3, span.y - span.x, height), false)
 	draw_dust()
 	for i in mini(pack, 20):
 		if riders.is_empty():
@@ -832,7 +856,7 @@ func smoke() -> void:
 	tick_dust(DUST_INTERVAL)
 	assert(not dust_puffs.is_empty())
 	objects.append({"x": hero.x, "type": 0, "region": province})
-	objects.append({"x": hero.x, "type": 1, "region": province, "variant": 1})
+	objects.append({"x": hero.x, "type": 1, "sprite": &"rock", "width": 55.0, "height": 43.0})
 	tick_run(0.01)
 	assert(stage == "run" and pack == 0 and invulnerable > 0.0)
 	assert(recoil == CapybaraRig.HIT_TIME)
@@ -862,7 +886,16 @@ func smoke() -> void:
 	assert(region_step == 24 and profiles[selected].glory)
 	assert(is_equal_approx(speed_for(1800.0), speed_for(3600.0)))
 	invulnerable = 0.0
-	objects.append({"x": hero.x, "type": 1, "region": province, "variant": 1})
+	objects.clear()
+	var stream := {"x": hero.x, "type": 3, "width": 78.0, "height": 18.0}
+	objects.append(stream)
+	airborne = true
+	hero.y = ground - 35.0
+	vertical = -100.0
+	tick_run(0.01)
+	assert(stage == "run" and not stream.has("crossed"))
+	airborne = false
+	hero.y = ground
 	tick_run(0.01)
 	assert(stage == "impact")
 	_physics_process(CapybaraRig.HIT_TIME)
