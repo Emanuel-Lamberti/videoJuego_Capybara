@@ -26,6 +26,8 @@ const HAZARD_TEXTURES := {
 	&"cans": preload("res://obstacles/cans.svg"),
 	&"trash": preload("res://obstacles/trash.svg"),
 }
+const RegionalFauna = preload("res://obstacles/regional_fauna.gd")
+const FAUNA_CHANCE := 0.35
 const CapybaraRig = preload("res://player/capybara_rig.gd")
 const INK := Color("282922")
 const PAPER := Color("fff2cb")
@@ -623,6 +625,9 @@ func ground_at(x: float) -> float:
 func spawn_hazard() -> bool:
 	# Leave time for the rightmost player moving toward an incoming hazard.
 	var x := maxf(play_area.x + 35.0, play_area.x * 2.0 / 3.0 + 30.0 + (speed_for(active) + 240.0) * 1.35)
+	var fauna: Array = RegionalFauna.BY_PROVINCE.get(REGIONS[province], [])
+	if not fauna.is_empty() and randf() < FAUNA_CHANCE:
+		return try_spawn(RegionalFauna.make_hazard(fauna.pick_random(), x))
 	var choices := GENERAL_HAZARDS.duplicate()
 	if province in RIVER_REGIONS:
 		choices.append_array(RIVER_HAZARDS)
@@ -744,9 +749,15 @@ func _draw() -> void:
 				draw_circle(Vector2(x, y - 22), 25, Color(1.0, 0.84, 0.39, 0.33))
 				draw_capy(Vector2(x, y), 0.61, fresh(), active)
 			1:
-				var texture: Texture2D = HAZARD_TEXTURES[object.get("sprite", &"crate")]
 				var height := float(object.get("height", 42.0))
-				draw_texture_rect(texture, Rect2(span.x, y - height, span.y - span.x, height), false)
+				var bounds := Rect2(span.x, y - height, span.y - span.x, height)
+				if object.has("animal"):
+					var texture: Texture2D = RegionalFauna.SPECIES[object.animal][0]
+					draw_set_transform(Vector2(2.0 * x, 0), 0.0, Vector2(-1, 1))
+					draw_texture_rect(texture, bounds, false)
+					draw_set_transform(Vector2.ZERO)
+				else:
+					draw_texture_rect(HAZARD_TEXTURES[object.get("sprite", &"crate")], bounds, false)
 			2:
 				var top := float(object.top)
 				draw_texture_rect(HAZARD_TEXTURES[&"mound"], Rect2(x, top, float(object.width), ground - top), false)
@@ -804,6 +815,16 @@ func draw_capy(p: Vector2, scale_factor: float, costume: Dictionary, phase: floa
 
 
 func smoke() -> void:
+	assert(RegionalFauna.BY_PROVINCE.size() == REGIONS.size() - 1)
+	for region in REGIONS:
+		if region == "CABA":
+			assert(not RegionalFauna.BY_PROVINCE.has(region))
+			continue
+		for species in RegionalFauna.BY_PROVINCE[region]:
+			var hazard := RegionalFauna.make_hazard(species, 500.0)
+			assert(hazard.width > 0.0 and hazard.height < ground - jump_apex)
+	assert(RegionalFauna.make_hazard(&"nandu", 0).height > RegionalFauna.make_hazard(&"choique", 0).height)
+	assert(RegionalFauna.make_hazard(&"yaguarete", 0).width > RegionalFauna.make_hazard(&"tapir", 0).width)
 	start_run()
 	intro = 1.99
 	_physics_process(0.02)

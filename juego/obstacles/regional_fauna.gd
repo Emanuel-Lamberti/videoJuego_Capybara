@@ -1,0 +1,72 @@
+extends RefCounted
+
+const BY_PROVINCE := {
+	"Misiones": [&"yaguarete", &"tapir", &"caraya"],
+	"Corrientes": [&"yacare", &"venado_pampas"],
+	"Entre Ríos": [&"vizcacha", &"nandu"],
+	"Chaco": [&"tatu_carreta"],
+	"Formosa": [&"aguara", &"hormiguero"],
+	"Santa Fe": [&"mulita", &"zorro_gris", &"peludo"],
+	"Buenos Aires": [&"ciervo_pantanos"],
+	"Córdoba": [&"puma", &"guanaco"],
+	"La Pampa": [&"mara"],
+	"Santiago del Estero": [&"pecari", &"charata"],
+	"Jujuy": [&"vicuna", &"llama", &"taruca"],
+	"Salta": [&"vicuna", &"tapir"],
+	"Tucumán": [&"puma", &"taruca"],
+	"Catamarca": [&"vicuna", &"zorro_colorado"],
+	"La Rioja": [&"guanaco", &"puma"],
+	"Mendoza": [&"zorro_gris", &"guanaco"],
+	"San Juan": [&"vicuna", &"guanaco"],
+	"San Luis": [&"cuis", &"tuco_tuco"],
+	"Neuquén": [&"huemul"],
+	"Río Negro": [&"mara", &"cisne"],
+	"Chubut": [&"pinguino_magallanes", &"elefante_marino"],
+	"Santa Cruz": [&"choique"],
+	"Tierra del Fuego": [&"lobo_marino", &"pinguino", &"castor"],
+}
+
+# Textures and heights in game pixels. Taller obstacles call for a held jump.
+const SPECIES := {
+	&"yaguarete": [preload("res://obstacles/fauna/yaguarete.png"), 78.0],
+	&"tapir": [preload("res://obstacles/fauna/tapir.png"), 58.0],
+	&"caraya": [preload("res://obstacles/fauna/caraya.png"), 56.0],
+	&"yacare": [preload("res://obstacles/fauna/yacare.svg"), 36.0],
+	&"venado_pampas": [preload("res://obstacles/fauna/venado_pampas.png"), 72.0],
+	&"vizcacha": [preload("res://obstacles/fauna/vizcacha.png"), 38.0],
+	&"nandu": [preload("res://obstacles/fauna/nandu.png"), 105.0],
+	&"tatu_carreta": [preload("res://obstacles/fauna/tatu_carreta.svg"), 42.0],
+	&"aguara": [preload("res://obstacles/fauna/aguara.png"), 68.0],
+	&"hormiguero": [preload("res://obstacles/fauna/hormiguero.png"), 55.0],
+	&"mulita": [preload("res://obstacles/fauna/mulita.png"), 29.0],
+	&"zorro_gris": [preload("res://obstacles/fauna/zorro_gris.png"), 46.0],
+	&"peludo": [preload("res://obstacles/fauna/peludo.png"), 33.0],
+	&"ciervo_pantanos": [preload("res://obstacles/fauna/ciervo_pantanos.png"), 78.0],
+	&"puma": [preload("res://obstacles/fauna/puma.png"), 56.0],
+	&"guanaco": [preload("res://obstacles/fauna/guanaco.png"), 83.0],
+	&"mara": [preload("res://obstacles/fauna/mara.png"), 41.0],
+	&"pecari": [preload("res://obstacles/fauna/pecari.png"), 45.0],
+	&"charata": [preload("res://obstacles/fauna/charata.png"), 45.0],
+	&"vicuna": [preload("res://obstacles/fauna/vicuna.png"), 74.0],
+	&"llama": [preload("res://obstacles/fauna/llama.png"), 86.0],
+	&"taruca": [preload("res://obstacles/fauna/taruca.svg"), 63.0],
+	&"zorro_colorado": [preload("res://obstacles/fauna/zorro_colorado.png"), 51.0],
+	&"cuis": [preload("res://obstacles/fauna/cuis.svg"), 25.0],
+	&"tuco_tuco": [preload("res://obstacles/fauna/tuco_tuco.svg"), 25.0],
+	&"huemul": [preload("res://obstacles/fauna/huemul.png"), 70.0],
+	&"cisne": [preload("res://obstacles/fauna/cisne.svg"), 53.0],
+	&"pinguino_magallanes": [preload("res://obstacles/fauna/pinguino_magallanes.png"), 48.0],
+	&"elefante_marino": [preload("res://obstacles/fauna/elefante_marino.png"), 58.0],
+	&"choique": [preload("res://obstacles/fauna/choique.png"), 86.0],
+	&"lobo_marino": [preload("res://obstacles/fauna/lobo_marino.png"), 53.0],
+	&"pinguino": [preload("res://obstacles/fauna/pinguino.png"), 41.0],
+	&"castor": [preload("res://obstacles/fauna/castor.png"), 35.0],
+}
+
+static func make_hazard(species: StringName, x: float) -> Dictionary:
+	var entry: Array = SPECIES[species]
+	var texture: Texture2D = entry[0]
+	var height: float = entry[1]
+	var aspect := texture.get_width() / float(texture.get_height())
+	var width := minf(height * aspect, 126.0 if species == &"yaguarete" else 110.0)
+	return {"type": 1, "x": x, "width": width, "height": height, "animal": species}
