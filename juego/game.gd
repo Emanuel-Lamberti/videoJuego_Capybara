@@ -4,6 +4,12 @@ const REGIONS := ["Buenos Aires", "Catamarca", "Chaco", "Chubut", "Córdoba", "C
 const MOUNTAINS := [1,3,4,8,10,11,13,14,15,16,17,18,21,22]
 const RIVER_REGIONS := [2, 5, 6, 7, 12, 19] # Chaco, Corrientes, Entre Ríos, Formosa, Misiones, Santa Fe.
 const URBAN_REGION := 23 # CABA.
+const INTRO_TITLES := ["Completá el recorrido", "Saltá los peligros", "Rescatá capibaras"]
+const INTRO_TEXT := [
+	"Recorré las 23 provincias y CABA en una partida\npara obtener el logro «Coronado de Gloria».",
+	"Esquivá obstáculos y animales de la zona.\nMantené pulsado para saltar más alto.",
+	"Acercate a las capibaras para sumar\nacompañantes y ganar puntos más rápido.",
+]
 const GENERAL_HAZARDS := [&"crate", &"log", &"rock", &"mound"]
 const RIVER_HAZARDS := [&"stream", &"tree"]
 const URBAN_HAZARDS := [&"cardboard", &"cans", &"trash"]
@@ -76,6 +82,9 @@ var effects_muted := false
 var panel: Control
 var hud: Label
 var pause_button: Button
+var intro_skip: Button
+var intro_step := 0
+var intro_card := StyleBoxFlat.new()
 var joystick := -1
 var jump_touch := -1
 var jump_pressed := false
@@ -99,6 +108,8 @@ func _ready() -> void:
 	panel.size = LAYOUT_SIZE
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(panel)
+	intro_card.bg_color = Color("f7e9cd")
+	intro_card.set_corner_radius_all(15)
 	music = AudioStreamPlayer.new()
 	jingle = AudioStreamPlayer.new()
 	add_child(music)
@@ -138,6 +149,8 @@ func update_layout() -> void:
 		riders[i].y += shift
 	if is_instance_valid(hud) and is_instance_valid(pause_button):
 		position_hud()
+	if stage == "intro":
+		position_intro_skip()
 	queue_redraw()
 
 func joystick_center() -> Vector2:
@@ -224,10 +237,46 @@ func show_menu() -> void:
 	clear_panel()
 	label("CapybaRUN", Rect2(12, 70, 425, 90), 64)
 	label("Argentina de punta a punta", Rect2(12, 156, 425, 40), 21)
-	button("Jugar", Rect2(77, 225, 295, 58), start_run, true)
+	button("Jugar", Rect2(77, 225, 295, 58), show_intro, true)
 	button("Perfil", Rect2(77, 295, 295, 53), show_profiles)
 	button("Configuración", Rect2(77, 360, 295, 53), show_settings)
 	label("←  →  /  A  D     ·     ESPACIO para saltar" if not OS.has_feature("android") else "Joystick para moverte  ·  tocá para saltar", Rect2(0, 469, 800, 42), 17)
+
+func show_intro() -> void:
+	stage = "intro"
+	intro_step = 0
+	music.stop()
+	build_intro()
+
+func build_intro() -> void:
+	clear_panel()
+	intro_skip = button("Saltar introducción", Rect2(0, 0, 202, 44), start_run)
+	position_intro_skip()
+	label("Argentina de punta a punta", Rect2(24, 66, 752, 61), 40)
+	label(INTRO_TITLES[intro_step], Rect2(158, 294, 484, 48), 28, INK)
+	label(INTRO_TEXT[intro_step], Rect2(166, 346, 468, 63), 19, INK)
+	button("Atrás", Rect2(142, 452, 175, 54), back_intro)
+	label("%d / %d" % [intro_step + 1, INTRO_TITLES.size()], Rect2(340, 452, 120, 54), 19)
+	var action := "Jugar" if intro_step == INTRO_TITLES.size() - 1 else "Siguiente"
+	button(action, Rect2(483, 452, 175, 54), advance_intro, true)
+
+func back_intro() -> void:
+	if intro_step == 0:
+		show_menu()
+		return
+	intro_step -= 1
+	build_intro()
+
+func advance_intro() -> void:
+	if intro_step == INTRO_TITLES.size() - 1:
+		start_run()
+		return
+	intro_step += 1
+	build_intro()
+
+func position_intro_skip() -> void:
+	intro_skip.position = Vector2(safe_area.end.x - intro_skip.size.x - 18.0,
+		safe_area.position.y + 18.0) - panel.position
 
 func show_profiles() -> void:
 	stage = "profile"
@@ -714,6 +763,9 @@ func _draw() -> void:
 	scenery.show_region(scenery_region, previous, play_area, ground, section_time, SECTION, distance)
 	if not running:
 		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.43 if stage == "menu" else 0.72))
+		if stage == "intro":
+			draw_intro()
+			return
 		var profile: Dictionary = get_meta("preview", profiles[selected]) if stage == "profile" else profiles[selected]
 		if stage != "settings":
 			var preview := Vector2(155, 332) if stage == "profile" else Vector2(602, 382)
@@ -782,6 +834,28 @@ func _draw() -> void:
 	if stage in ["pause", "end"]:
 		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.76))
 
+func draw_intro() -> void:
+	var top := panel.position + Vector2(142, 140)
+	draw_style_box(intro_card, Rect2(top, Vector2(516, 287)))
+	draw_line(top + Vector2(30, 145), top + Vector2(486, 145), Color("d4bc94"), 2, true)
+	match intro_step:
+		0:
+			var points := PackedVector2Array([top + Vector2(118, 112), top + Vector2(208, 58),
+				top + Vector2(296, 91), top + Vector2(392, 43)])
+			draw_polyline(points, Color("9b6948"), 4.0, true)
+			for point in points:
+				draw_circle(point, 7.0, Color("cc8d4c"), true, -1.0, true)
+			draw_capy(top + Vector2(216, 119), 1.02, fresh(), 0.0)
+		1:
+			draw_texture_rect(HAZARD_TEXTURES[&"rock"], Rect2(top + Vector2(300, 82), Vector2(79, 59)), false)
+			draw_texture_rect(RegionalFauna.SPECIES[&"vizcacha"][0],
+				Rect2(top + Vector2(131, 92), Vector2(70, 49)), false)
+			capybara.render(self, top + Vector2(246, 106), 0.77, fresh(), CapybaraRig.Motion.JUMP, 0.0, -380.0)
+		2:
+			draw_circle(top + Vector2(323, 92), 39, Color("edc16d"), true, -1.0, true)
+			draw_capy(top + Vector2(323, 112), 0.78, fresh(), 0.0)
+			draw_capy(top + Vector2(201, 135), 1.58, fresh(), 0.0)
+
 func draw_dust() -> void:
 	var top_speed := speed_for(SECTION * MAX_SPEED_STEPS)
 	var intensity := inverse_lerp(BASE_SPEED, top_speed, speed_for(active))
@@ -802,6 +876,25 @@ func draw_capy(p: Vector2, scale_factor: float, costume: Dictionary, phase: floa
 
 
 func smoke() -> void:
+	assert(stage == "menu")
+	show_intro()
+	assert(stage == "intro" and intro_skip.get_global_rect().end.x <= safe_area.end.x)
+	back_intro()
+	assert(stage == "menu")
+	show_intro()
+	advance_intro()
+	assert(stage == "intro" and intro_step == 1)
+	back_intro()
+	assert(stage == "intro" and intro_step == 0)
+	advance_intro()
+	advance_intro()
+	assert(stage == "intro" and intro_step == 2)
+	advance_intro()
+	assert(stage == "entry")
+	show_menu()
+	show_intro()
+	intro_skip.pressed.emit()
+	assert(stage == "entry")
 	assert(StageScenery.KEYS.size() == REGIONS.size())
 	assert(StageScenery.GroundArt.BY_PROVINCE.size() == REGIONS.size())
 	assert(is_zero_approx(StageScenery.offset_for(960.0, 0.0)))
