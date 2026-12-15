@@ -1,5 +1,19 @@
 extends Control
 
+const AVATAR_CHOICES := {
+	"coat": ["Pelaje", "Marrón", "Chocolate", "Claro", "Negro", "Rojo", "Azul", "Violeta"],
+	"detail": ["Detalle", "Liso", "Rayas"],
+	"hair": ["Peinado", "Natural", "Mechón", "Flequillo", "Colita de pelo", "Pelo parado", "Pelo largo"],
+	"face": ["Expresión", "Neutral", "Feliz", "Somnolienta"],
+	"eyes": ["Ojos", "Oscuros", "Verdes", "Azules"],
+	"hat": ["Cabeza", "Libre", "Fedora", "Sombrero", "Gorra clásica", "Sombrero de tango", "Boina", "Gorra", "Sombrero con flor", "Capucha"],
+	"bow": ["Moño", "Sin moño", "Celeste y crema", "Rosa y lavanda", "Dorado y terracota"],
+	"shirt": ["Torso", "Libre", "Remera negra", "Remera blanca", "Argentina clásica", "Remera manga corta", "Remera sin mangas", "Camiseta Selección", "Túnica"],
+	"gloves": ["Guantes", "Sin guantes", "Guantes de tela", "Guantes de cuero"],
+	"shoes": ["Calzado", "Libre", "Mocasín negro", "Mocasín marrón", "Zapatillas blancas", "Zapatillas negras"],
+	"bottom": ["Prenda inferior", "Libre", "Pollera"],
+}
+
 const REGIONS := ["Buenos Aires", "Catamarca", "Chaco", "Chubut", "Córdoba", "Corrientes", "Entre Ríos", "Formosa", "Jujuy", "La Pampa", "La Rioja", "Mendoza", "Misiones", "Neuquén", "Río Negro", "Salta", "San Juan", "San Luis", "Santa Cruz", "Santa Fe", "Santiago del Estero", "Tierra del Fuego", "Tucumán", "CABA"]
 const MOUNTAINS := [1,3,4,8,10,11,13,14,15,16,17,18,21,22]
 const RIVER_REGIONS := [2, 5, 6, 7, 12, 19] # Chaco, Corrientes, Entre Ríos, Formosa, Misiones, Santa Fe.
@@ -182,7 +196,10 @@ func joystick_center() -> Vector2:
 	return Vector2(safe_area.position.x + 75.0, safe_area.end.y - 69.0)
 
 func fresh() -> Dictionary:
-	return {"coat": 0, "shirt": 0, "hat": 0, "shoes": 0, "face": 0, "detail": 0, "hair": 0, "eyes": 0, "glory": false}
+	var profile := {"glory": false}
+	for key in AVATAR_CHOICES:
+		profile[key] = 0
+	return profile
 
 func load_profile() -> void:
 	profiles = [fresh()]
@@ -203,7 +220,7 @@ func load_profile() -> void:
 					else:
 						var option = entry.get(key, 0)
 						if option is float or option is int:
-							profile[key] = clampi(int(option), 0, 6)
+							profile[key] = clampi(int(option), 0, AVATAR_CHOICES[key].size() - 2)
 			profiles.append(profile)
 	selected = clampi(int(data.get("selected", 0)), 0, profiles.size() - 1)
 	music_level = clampf(float(data.get("music", 1.0)), 0.0, 1.0)
@@ -317,39 +334,39 @@ func show_profiles() -> void:
 	button("←", Rect2(18, 24, 56, 46), show_menu)
 	label("Perfil %d" % (selected + 1), Rect2(240, 25, 320, 50), 30)
 	var p: Dictionary = profiles[selected].duplicate()
-	var choices := {
-		"coat": ["Pelaje", "Marrón", "Chocolate", "Claro", "Negro", "Rojo", "Azul", "Violeta"],
-		"detail": ["Detalle", "Liso", "Rayas"],
-		"hair": ["Corte", "Natural", "Mechón"],
-		"face": ["Expresión", "Neutral", "Feliz", "Somnolienta"],
-		"eyes": ["Ojos", "Oscuros", "Verdes", "Azules"],
-		"hat": ["Cabeza", "Libre", "Fedora", "Sombrero", "Gorra"],
-		"shirt": ["Torso", "Libre", "Remera negra", "Remera blanca", "Argentina"],
-		"shoes": ["Patas", "Libres", "Mocasín negro", "Mocasín marrón", "Zapatillas blancas", "Zapatillas negras"]
-	}
 	set_meta("preview", p)
 	var option_index := 0
-	for key in choices:
-		var options: Array = choices[key]
-		var item := button("", Rect2(310 + (option_index % 2) * 220, 126 + 56 * floori(option_index / 2.0), 208, 44), func(): pass)
-		item.add_theme_font_size_override("font_size", 17)
-		item.text = "%s · %s" % [options[0], options[1 + int(p[key]) % (options.size() - 1)]]
-		item.pressed.connect(func():
-			p[key] = (int(p[key]) + 1) % (options.size() - 1)
-			item.text = "%s · %s" % [options[0], options[1 + int(p[key])]]
+	for key in AVATAR_CHOICES:
+		var options: Array = AVATAR_CHOICES[key]
+		var origin := Vector2(310 + (option_index % 2) * 220, 82 + 56 * floori(option_index / 2.0))
+		var caption := label(options[0], Rect2(origin, Vector2(208, 20)), 15)
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var item := OptionButton.new()
+		item.position = origin + Vector2(0, 20)
+		item.size = Vector2(208, 32)
+		item.add_theme_font_size_override("font_size", 16)
+		item.get_popup().add_theme_font_size_override("font_size", 17)
+		for choice in options.slice(1):
+			item.add_item(choice)
+		item.select(int(p[key]))
+		item.item_selected.connect(func(index: int):
+			p[key] = index
+			play_sound(&"button")
+			queue_redraw()
 		)
+		panel.add_child(item)
 		option_index += 1
-	button("Guardar avatar", Rect2(310, 362, 428, 48), func():
+	button("Guardar avatar", Rect2(310, 428, 428, 44), func():
 		profiles[selected] = p.duplicate()
 		save_profile()
 		show_profiles()
 	, true)
-	button("Cambiar perfil", Rect2(310, 424, 208, 48), func():
+	button("Cambiar perfil", Rect2(310, 480, 208, 44), func():
 		selected = (selected + 1) % profiles.size()
 		save_profile()
 		show_profiles()
 	)
-	button("Nuevo perfil", Rect2(530, 424, 208, 48), func():
+	button("Nuevo perfil", Rect2(530, 480, 208, 44), func():
 		profiles.append(fresh())
 		selected = profiles.size() - 1
 		save_profile()
