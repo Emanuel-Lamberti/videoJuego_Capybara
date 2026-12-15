@@ -53,7 +53,6 @@ const TEXTURES := {
 	&"flower_hat": preload("res://player/pieces/wardrobe/flower_hat.svg"),
 	&"tee": preload("res://player/pieces/wardrobe/tee.svg"),
 	&"tank": preload("res://player/pieces/wardrobe/tank.svg"),
-	&"jersey": preload("res://player/pieces/wardrobe/jersey.svg"),
 	&"cloth_glove": preload("res://player/pieces/wardrobe/cloth_glove.svg"),
 	&"leather_glove": preload("res://player/pieces/wardrobe/leather_glove.svg"),
 	&"hood": preload("res://player/pieces/wardrobe/hood.svg"),
@@ -86,6 +85,7 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	var skirt := int(outfit.get("bottom", 0)) > 0
 	var shirt_style: Array = SHIRT_STYLES[shirt - 1] if shirt > 0 else []
 	var sleeve: StringName = shirt_style[1] if shirt > 0 else &""
+	var argentina_jersey: bool = shirt > 0 and shirt_style[0] == &"jersey"
 	var fabric := Color(CLOTHES[shirt - 1]) if shirt > 0 and shirt <= CLOTHES.size() else Color.WHITE
 	var hat := int(outfit.get("hat", 0))
 	var hair := int(outfit.get("hair", 0))
@@ -158,12 +158,14 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 		_piece(canvas, &"skirt", _joint_transform(trunk, Vector2(34, 71), Vector2.ZERO, skirt_swing))
 	if sleeve == &"":
 		_leg(canvas, front_leg, false, coat, shoes, gloves)
-	if shirt > 0:
+	if shirt > 0 and not argentina_jersey:
 		_piece(canvas, shirt_style[0], trunk, fabric)
 	if sleeve != &"":
 		_leg(canvas, front_leg, false, coat, shoes, gloves)
-		# La manga cubre la parte alta de la pata y gira con ella.
-		_piece(canvas, sleeve, front_leg, fabric)
+		if argentina_jersey:
+			_draw_argentina_jersey(canvas, trunk, trunk.affine_inverse() * front_leg)
+		else:
+			_piece(canvas, sleeve, front_leg, fabric)
 	if shirt > 0:
 		_piece(canvas, shirt_style[2], neck, fabric)
 	_piece(canvas, &"head", neck, coat)
@@ -187,6 +189,61 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 		_piece(canvas, BOW_STYLES[bow - 1], neck)
 	if canvas != null:
 		canvas.draw_set_transform(Vector2.ZERO)
+
+func _draw_argentina_jersey(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D) -> void:
+	# La silueta incluye torso y manga cercana. El puño se ancla a la pata.
+	var back := Vector2(39, 35)
+	var neck_edge := Vector2(76, 35)
+	var chest := Vector2(120, 75)
+	var cuff_left := leg * Vector2(68, 101)
+	var cuff_right := leg * Vector2(93, 100)
+	var hem := Vector2(30, 99)
+	var bend := leg * Vector2(80, 99) - Vector2(80, 99)
+	var fabric := PackedVector2Array([back])
+	_append_curve(fabric, Vector2(49, 32), Vector2(66, 30), neck_edge)
+	_append_curve(fabric, Vector2(97, 38), Vector2(114, 50), chest)
+	_append_curve(fabric, Vector2(119, 87), cuff_right + Vector2(7, -5), cuff_right)
+	_append_curve(fabric, leg * Vector2(85, 97), leg * Vector2(75, 98), cuff_left)
+	_append_curve(fabric, Vector2(58, 104), Vector2(42, 105), hem)
+	_append_curve(fabric, Vector2(21, 85), Vector2(22, 52), back)
+
+	var cream := Color("#fff8e8")
+	var blue := Color("#78bee4")
+	var ink := Color("#241714")
+	canvas.draw_set_transform_matrix(trunk)
+	canvas.draw_colored_polygon(fabric, cream)
+	# Se recortan las rayas contra una sola silueta, incluido el hombro.
+	for stripe in 4:
+		var x := 33.0 + stripe * 23.0
+		var shift := bend.x * float(stripe) / 3.0
+		var band := PackedVector2Array([
+			Vector2(x + 12, 27), Vector2(x + 24, 27),
+			Vector2(x + 15 + shift * 0.45, 68), Vector2(x + 13 + shift, 116),
+			Vector2(x + shift, 116), Vector2(x + 2 + shift * 0.45, 68),
+		])
+		for panel in Geometry2D.intersect_polygons(fabric, band):
+			canvas.draw_colored_polygon(panel, blue)
+
+	var wrist := PackedVector2Array([cuff_left])
+	_append_curve(wrist, leg * Vector2(75, 98), leg * Vector2(85, 97), cuff_right)
+	var cuff := wrist.duplicate()
+	var cuff_depth := leg.basis_xform(Vector2(0, -3.5))
+	for index in range(wrist.size() - 1, -1, -1):
+		cuff.append(wrist[index] + cuff_depth)
+	canvas.draw_colored_polygon(cuff, cream)
+	cuff.reverse()
+	cuff.resize(wrist.size())
+	canvas.draw_polyline(cuff, ink, 0.9, true)
+	canvas.draw_polyline(fabric, ink, 1.85, true)
+
+	var seam := PackedVector2Array([leg * Vector2(72, 77)])
+	_append_curve(seam, leg * Vector2(68, 83), leg * Vector2(67, 91), cuff_left + cuff_depth)
+	canvas.draw_polyline(seam, ink, 1.25, true)
+
+func _append_curve(points: PackedVector2Array, control_a: Vector2, control_b: Vector2, end: Vector2) -> void:
+	var start := points[-1]
+	for step in range(1, 7):
+		points.append(start.bezier_interpolate(control_a, control_b, end, step / 6.0))
 
 func _joint_transform(trunk: Transform2D, joint: Vector2, shift: Vector2, angle: float) -> Transform2D:
 	return trunk.translated_local(joint + shift).rotated_local(angle).translated_local(-joint)
