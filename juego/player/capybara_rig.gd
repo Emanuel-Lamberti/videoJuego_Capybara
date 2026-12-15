@@ -19,10 +19,27 @@ const AIR_TUCK := Vector4(-0.08, -0.08, -0.07, -0.11)
 const FEET_FORWARD := Vector4(0.18, -0.32, 0.25, -0.42)
 const HAIR_STYLES := [&"hair", &"fringe", &"ponytail", &"spikes", &"long_hair"]
 const HAT_STYLES := [&"tango_hat", &"beret", &"cap", &"flower_hat", &"hood"]
-const SHIRT_STYLES := [&"tee", &"tank", &"jersey", &"tunic"]
+const SHIRT_STYLES := [
+	[&"shirt", &"legacy_sleeve", &"legacy_collar"],
+	[&"shirt", &"legacy_sleeve", &"legacy_collar"],
+	[&"shirt", &"legacy_sleeve", &"legacy_collar"],
+	[&"tee", &"tee_sleeve", &"tee_collar"],
+	[&"tank", &"", &"tank_collar"],
+	[&"jersey", &"jersey_sleeve", &"jersey_collar"],
+	[&"tunic", &"tunic_sleeve", &"tunic_collar"],
+]
 const BOW_STYLES := [&"bow_blue", &"bow_pink", &"bow_gold"]
 const GLOVE_STYLES := [&"cloth_glove", &"leather_glove"]
 const TEXTURES := {
+	&"legacy_sleeve": preload("res://player/pieces/wardrobe/legacy_sleeve.svg"),
+	&"legacy_collar": preload("res://player/pieces/wardrobe/legacy_collar.svg"),
+	&"tee_sleeve": preload("res://player/pieces/wardrobe/tee_sleeve.svg"),
+	&"tee_collar": preload("res://player/pieces/wardrobe/tee_collar.svg"),
+	&"tank_collar": preload("res://player/pieces/wardrobe/tank_collar.svg"),
+	&"jersey_sleeve": preload("res://player/pieces/wardrobe/jersey_sleeve.svg"),
+	&"jersey_collar": preload("res://player/pieces/wardrobe/jersey_collar.svg"),
+	&"tunic_sleeve": preload("res://player/pieces/wardrobe/tunic_sleeve.svg"),
+	&"tunic_collar": preload("res://player/pieces/wardrobe/tunic_collar.svg"),
 	&"fringe": preload("res://player/pieces/wardrobe/fringe.svg"),
 	&"ponytail": preload("res://player/pieces/wardrobe/ponytail.svg"),
 	&"spikes": preload("res://player/pieces/wardrobe/spikes.svg"),
@@ -66,6 +83,10 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	var coat := Color(COATS[int(outfit.get("coat", 0)) % COATS.size()])
 	var shoes := int(outfit.get("shoes", 0))
 	var shirt := int(outfit.get("shirt", 0))
+	var skirt := int(outfit.get("bottom", 0)) > 0
+	var shirt_style: Array = SHIRT_STYLES[shirt - 1] if shirt > 0 else []
+	var sleeve: StringName = shirt_style[1] if shirt > 0 else &""
+	var fabric := Color(CLOTHES[shirt - 1]) if shirt > 0 and shirt <= CLOTHES.size() else Color.WHITE
 	var hat := int(outfit.get("hat", 0))
 	var hair := int(outfit.get("hair", 0))
 	var bow := int(outfit.get("bow", 0))
@@ -119,19 +140,32 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	var trunk := root.translated_local(-ROOT)
 	var neck := trunk.translated_local(HEAD).rotated_local(head).translated_local(-HEAD)
 	_piece(canvas, &"tail", trunk.translated_local(TAIL).rotated_local(-head * 2.0).translated_local(-TAIL), coat)
-	_leg(canvas, trunk, REAR, Vector2(20, -4), limbs.x, true, coat.darkened(0.25), shoes)
-	_leg(canvas, trunk, FRONT, Vector2(19, -4), limbs.y, false, coat.darkened(0.25), shoes, gloves, true)
+	var back_leg := _joint_transform(trunk, REAR, Vector2.ZERO, limbs.z)
+	var front_leg := _joint_transform(trunk, FRONT, Vector2.ZERO, limbs.w)
+	var far_front := _joint_transform(trunk, FRONT, Vector2(19, -4), limbs.y)
+	var dark_coat := coat.darkened(0.25)
+	_leg(canvas, _joint_transform(trunk, REAR, Vector2(20, -4), limbs.x), true, dark_coat, shoes)
+	_leg(canvas, far_front, false, dark_coat, shoes, gloves, true)
+	if sleeve != &"":
+		_piece(canvas, sleeve, far_front, fabric.darkened(0.19))
+
 	_piece(canvas, &"torso", trunk, coat)
 	if int(outfit.get("detail", 0)) > 0:
 		_piece(canvas, &"detail", trunk)
-	if shirt > CLOTHES.size():
-		_piece(canvas, SHIRT_STYLES[shirt - CLOTHES.size() - 1], trunk)
-	elif shirt > 0:
-		_piece(canvas, &"shirt", trunk, Color(CLOTHES[(shirt - 1) % CLOTHES.size()]))
-	if int(outfit.get("bottom", 0)) > 0:
-		_piece(canvas, &"skirt", trunk)
-	_leg(canvas, trunk, REAR, Vector2.ZERO, limbs.z, true, coat, shoes)
-	_leg(canvas, trunk, FRONT, Vector2.ZERO, limbs.w, false, coat, shoes, gloves)
+	_leg(canvas, back_leg, true, coat, shoes)
+	if skirt:
+		var skirt_swing := (limbs.x + limbs.z * 2.0) * 0.24
+		_piece(canvas, &"skirt", _joint_transform(trunk, Vector2(34, 71), Vector2.ZERO, skirt_swing))
+	if sleeve == &"":
+		_leg(canvas, front_leg, false, coat, shoes, gloves)
+	if shirt > 0:
+		_piece(canvas, shirt_style[0], trunk, fabric)
+	if sleeve != &"":
+		_leg(canvas, front_leg, false, coat, shoes, gloves)
+		# La manga cubre la parte alta de la pata y gira con ella.
+		_piece(canvas, sleeve, front_leg, fabric)
+	if shirt > 0:
+		_piece(canvas, shirt_style[2], neck, fabric)
 	_piece(canvas, &"head", neck, coat)
 	var shocked := motion == Motion.HIT
 	_piece(canvas, &"blink" if shocked or face == 2 else &"eye", neck, Color.WHITE if shocked or face == 2 else eye)
@@ -154,9 +188,11 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	if canvas != null:
 		canvas.draw_set_transform(Vector2.ZERO)
 
-func _leg(canvas: CanvasItem, trunk: Transform2D, joint: Vector2, shift: Vector2,
-		angle: float, rear: bool, coat: Color, shoes: int, gloves: int = 0, far_leg: bool = false) -> void:
-	var limb := trunk.translated_local(joint + shift).rotated_local(angle).translated_local(-joint)
+func _joint_transform(trunk: Transform2D, joint: Vector2, shift: Vector2, angle: float) -> Transform2D:
+	return trunk.translated_local(joint + shift).rotated_local(angle).translated_local(-joint)
+
+func _leg(canvas: CanvasItem, limb: Transform2D, rear: bool, coat: Color,
+		shoes: int, gloves: int = 0, far_leg: bool = false) -> void:
 	_piece(canvas, &"rear" if rear else &"front", limb, coat)
 	if gloves > 0:
 		_piece(canvas, GLOVE_STYLES[gloves - 1], limb, Color(0.78, 0.78, 0.78) if far_leg else Color.WHITE)
