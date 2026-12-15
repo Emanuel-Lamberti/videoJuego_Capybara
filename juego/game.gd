@@ -128,6 +128,7 @@ func _ready() -> void:
 		player.stream = SOUND_EFFECTS[effect]
 		add_child(player)
 		sound_players[effect] = player
+	update_audio_levels()
 	if OS.has_feature("android"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	get_viewport().size_changed.connect(update_layout)
@@ -347,36 +348,63 @@ func show_settings() -> void:
 	button("←", Rect2(18, 24, 56, 46), show_menu)
 	label("Configuración", Rect2(240, 22, 320, 60), 30)
 	audio_settings("Música", 66, true)
-	audio_settings("Efectos", 414, false)
+	audio_settings("Efectos de sonido", 414, false)
 	button("Cuenta", Rect2(232, 367, 336, 52), show_account)
 
 func audio_settings(title: String, x: int, musical: bool) -> void:
-	label(title, Rect2(x, 155, 320, 40), 23)
+	label(title, Rect2(x, 147, 232, 42), 23)
+	var level := music_level if musical else effects_level
+	var percentage := label("%d %%" % roundi(level * 100.0), Rect2(x + 239, 147, 81, 42), 21)
 	var slider := HSlider.new()
-	slider.position = Vector2(x, 200)
-	slider.size = Vector2(320, 28)
+	slider.position = Vector2(x, 196)
+	slider.size = Vector2(320, 43)
 	slider.max_value = 1.0
 	slider.step = 0.01
-	slider.value = music_level if musical else effects_level
+	slider.value = level
+	for state in ["slider", "grabber_area", "grabber_area_highlight"]:
+		var track := StyleBoxFlat.new()
+		track.bg_color = Color("73776a") if state == "slider" else Color("e9ab52")
+		track.content_margin_top = 4.0
+		track.content_margin_bottom = 4.0
+		track.set_corner_radius_all(4)
+		slider.add_theme_stylebox_override(state, track)
 	panel.add_child(slider)
 	slider.value_changed.connect(func(value: float):
 		if musical:
 			music_level = value
 		else:
 			effects_level = value
+		percentage.text = "%d %%" % roundi(value * 100.0)
+		update_audio_levels()
 		save_profile()
 	)
-	button("Activar" if (music_muted if musical else effects_muted) else "Silenciar", Rect2(x + 64, 244, 192, 46), func():
+	var mute := button("Activar" if (music_muted if musical else effects_muted) else "Silenciar",
+		Rect2(x, 262, 153, 46), func(): pass)
+	mute.pressed.connect(func():
 		if musical:
 			music_muted = not music_muted
 		else:
 			effects_muted = not effects_muted
+		mute.text = "Activar" if (music_muted if musical else effects_muted) else "Silenciar"
+		update_audio_levels()
 		save_profile()
-		show_settings()
+	)
+	var preview := button("Probar" if not musical or not music.playing else "Detener",
+		Rect2(x + 167, 262, 153, 46), func(): pass)
+	preview.pressed.connect(func():
+		if not musical:
+			play_sound(&"jump")
+		elif music.playing:
+			music.stop()
+			preview.text = "Probar"
+		else:
+			music.play()
+			preview.text = "Detener"
 	)
 
 func show_account() -> void:
 	stage = "settings"
+	music.stop()
 	clear_panel()
 	button("←", Rect2(18, 24, 56, 46), show_settings)
 	label("Cuenta local", Rect2(240, 22, 320, 60), 30)
@@ -436,7 +464,6 @@ func start_run() -> void:
 	was_jump = jump_held()
 	build_hud()
 	sound_players[&"defeat"].stop()
-	music.volume_db = -80.0 if music_muted or music_level <= 0.0 else linear_to_db(music_level * 0.27)
 	music.stream_paused = false
 	music.play()
 
@@ -740,11 +767,16 @@ func spawn_span(object: Dictionary) -> Vector2:
 	var half_width := 25.0 if object.type == 0 else float(object.get("width", 60.0)) * 0.5
 	return Vector2(x - half_width, x + half_width)
 
+func update_audio_levels() -> void:
+	music.volume_db = -80.0 if music_muted or music_level <= 0.0 else linear_to_db(music_level * 0.27)
+	var effect_volume := -80.0 if effects_muted or effects_level <= 0.0 else linear_to_db(effects_level * 0.55)
+	for player in sound_players.values():
+		player.volume_db = effect_volume
+
 func play_sound(effect: StringName) -> void:
 	if effects_muted or effects_level <= 0.0:
 		return
 	var player: AudioStreamPlayer = sound_players[effect]
-	player.volume_db = linear_to_db(effects_level * 0.55)
 	player.play()
 
 func _draw() -> void:
