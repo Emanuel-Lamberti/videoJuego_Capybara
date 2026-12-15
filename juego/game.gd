@@ -78,6 +78,7 @@ var hit_time := 0.0
 var landing_time := CapybaraRig.LAND_TIME
 var step_recoil := false
 var sign_time := 0.0
+var province_sign: Texture2D
 var spawn_at := 0.0
 var next_pickup := 0.0
 var objects: Array[Dictionary] = []
@@ -472,7 +473,7 @@ func start_run() -> void:
 	dust_cooldown = 0.0
 	new_route()
 	province = route[0]
-	sign_time = 3.5
+	show_province_sign()
 	spawn_at = 0.3
 	next_pickup = 4.0
 	was_jump = jump_held()
@@ -617,6 +618,10 @@ func change_region(step: int) -> void:
 		save_profile()
 		new_route(province)
 	province = route[slot]
+	show_province_sign()
+
+func show_province_sign() -> void:
+	province_sign = load("res://scenery/signs/%s.png" % StageScenery.KEYS[province])
 	sign_time = 3.5
 
 func tick_run(dt: float) -> void:
@@ -864,10 +869,12 @@ func _draw() -> void:
 			pose_time = landing_time
 		capybara.render(self, hero, 0.53, profiles[selected], motion, pose_time, vertical, gait_time)
 	if sign_time > 0.0 and stage in ["entry", "run"]:
-		var sign_origin := Vector2(safe_area.get_center().x - 212.0, safe_area.position.y + 76.0)
 		var sign_opacity := smoothstep(0.0, 0.45, minf(sign_time, 3.5 - sign_time))
-		draw_rect(Rect2(sign_origin, Vector2(424, 56)), Color(INK, 0.94 * sign_opacity))
-		draw_string(ThemeDB.fallback_font, sign_origin + Vector2(18, 37), REGIONS[province], HORIZONTAL_ALIGNMENT_CENTER, 388.0, 27, Color(PAPER, sign_opacity))
+		var sign_width := minf(360.0, safe_area.size.x * 0.44)
+		var sign_height := sign_width * province_sign.get_height() / float(province_sign.get_width())
+		var sign_origin := Vector2(safe_area.get_center().x - sign_width * 0.5, safe_area.position.y + 76.0)
+		draw_texture_rect(province_sign, Rect2(sign_origin, Vector2(sign_width, sign_height)),
+			false, Color(Color.WHITE, sign_opacity))
 	if OS.has_feature("android") and stage == "run":
 		var center := joystick_center()
 		draw_circle(center, 55, Color(1, 1, 1, 0.17))
@@ -941,6 +948,8 @@ func smoke() -> void:
 	intro_skip.pressed.emit()
 	assert(stage == "entry")
 	assert(StageScenery.KEYS.size() == REGIONS.size())
+	for key in StageScenery.KEYS:
+		assert(ResourceLoader.exists("res://scenery/signs/%s.png" % key))
 	assert(StageScenery.GroundArt.BY_PROVINCE.size() == REGIONS.size())
 	assert(is_zero_approx(StageScenery.offset_for(960.0, 0.0)))
 	assert(is_equal_approx(StageScenery.offset_for(960.0, 1.0), StageScenery.PANORAMA_WIDTH - 960.0))
