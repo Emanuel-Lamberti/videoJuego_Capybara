@@ -17,7 +17,7 @@ const INTRO_TITLES := ["Completá el recorrido", "Saltá los peligros", "Rescat�
 const INTRO_TEXT := [
 	"Recorré las 23 provincias y CABA en una partida\npara obtener el logro «Coronado de Gloria».",
 	"Esquivá obstáculos y animales de la zona.\nMantené pulsado para saltar más alto.",
-	"Acercate a las capibaras para sumar\nacompañantes y ganar puntos más rápido.",
+	"Rescatá capibaras para sumar puntos.\nUna manada más grande aumenta la velocidad.",
 ]
 const GENERAL_HAZARDS := [&"crate", &"log", &"rock", &"mound"]
 const RIVER_HAZARDS := [&"stream", &"tree"]
@@ -40,8 +40,10 @@ const CapybaraRig = preload("res://player/capybara_rig.gd")
 const INK := Color("282922")
 const PAPER := Color("fff2cb")
 const BASE_SPEED := 200.0
+const MOVE_SPEED := 240.0
 const SECTION := 75.0
 const MAX_SPEED_STEPS := 24
+const MAX_HERD_SPEED_TIER := 26
 const DUST_LIFETIME := 0.32
 const DUST_INTERVAL := 0.095
 const LAYOUT_SIZE := Vector2(800, 540)
@@ -64,6 +66,7 @@ var region_step := 0
 var travel := 0.0
 var score := 0.0
 var pack := 0
+var largest_pack := 0
 var play_area := LAYOUT_SIZE
 var safe_area := Rect2(Vector2.ZERO, LAYOUT_SIZE)
 var ground := LAYOUT_SIZE.y - GROUND_MARGIN
@@ -455,6 +458,7 @@ func start_run() -> void:
 	travel = 0.0
 	score = 0.0
 	pack = 0
+	largest_pack = 0
 	region_step = 0
 	outgoing_province = -1
 	height_above = 0.0
@@ -588,12 +592,23 @@ func _physics_process(dt: float) -> void:
 		tick_dust(dt)
 	queue_redraw()
 
-func speed_for(seconds: float) -> float:
-	return BASE_SPEED * pow(1.025, mini(int(seconds / SECTION), MAX_SPEED_STEPS))
+func speed_for(seconds: float, companions: int = 0) -> float:
+	var herd_bonus := 0.0
+	if companions >= MAX_HERD_SPEED_TIER:
+		herd_bonus = 0.24
+	elif companions >= 16:
+		herd_bonus = 0.16
+	elif companions >= 6:
+		herd_bonus = 0.08
+	return BASE_SPEED * pow(1.025, mini(int(seconds / SECTION), MAX_SPEED_STEPS)) * (1.0 + herd_bonus)
+
+func hazard_interval(seconds: float) -> Vector2:
+	var progress := clampf(floorf(seconds / SECTION) / (MAX_SPEED_STEPS - 1), 0.0, 1.0)
+	return Vector2(2.0, 2.7).lerp(Vector2(1.3, 1.85), progress)
 
 func tick_dust(dt: float) -> void:
 	# Puff coordinates are independent of the player after emission. Z stores age.
-	var scroll := speed_for(active) * 0.34 * dt
+	var scroll := speed_for(active, largest_pack) * 0.34 * dt
 	for i in range(dust_puffs.size() - 1, -1, -1):
 		var puff := dust_puffs[i]
 		puff.z += dt
@@ -630,14 +645,14 @@ func tick_run(dt: float) -> void:
 	var end_step := int(active / SECTION)
 	var split := minf(active, float(end_step) * SECTION) if end_step != region_step else active
 	var weight := 1.0 + pack * 0.1
-	score += (split - old_active) * 1000.0 * speed_for(old_active) / BASE_SPEED * weight
-	score += (active - split) * 1000.0 * speed_for(active) / BASE_SPEED * weight
+	score += (split - old_active) * 1000.0 * speed_for(old_active, largest_pack) / BASE_SPEED * weight
+	score += (active - split) * 1000.0 * speed_for(active, largest_pack) / BASE_SPEED * weight
 	if end_step != region_step:
 		change_region(end_step)
 	var prefetch_at := (region_step + 1) * SECTION - 4.0
 	if old_active < prefetch_at and active >= prefetch_at:
 		scenery.prefetch(route[(region_step + 1) % REGIONS.size()], play_area.x)
-	var step := speed_for(active) * dt
+	var step := speed_for(active, largest_pack) * dt
 	travel += step
 	invulnerable = maxf(0.0, invulnerable - dt)
 	sign_time = maxf(0.0, sign_time - dt)
@@ -647,7 +662,7 @@ func tick_run(dt: float) -> void:
 	var ground_y := ground_at(hero.x)
 	var held := jump_held()
 	if recoil <= 0.0:
-		hero.x = clampf(hero.x + direction() * dt * 240.0, 25.0, play_area.x * 2.0 / 3.0)
+		hero.x = clampf(hero.x + direction() * dt * MOVE_SPEED, 25.0, play_area.x * 2.0 / 3.0)
 		if (held or jump_pressed) and not was_jump and not airborne:
 			airborne = true
 			hero.y = ground_y
@@ -666,7 +681,8 @@ func tick_run(dt: float) -> void:
 			vertical = maxf(0.0, vertical)
 	if active >= spawn_at:
 		var spawned := spawn_hazard()
-		spawn_at = active + (randf_range(2.0, 2.7) if spawned else SPAWN_RETRY)
+		var interval := hazard_interval(active)
+		spawn_at = active + (randf_range(interval.x, interval.y) if spawned else SPAWN_RETRY)
 	if active >= next_pickup:
 		var spawned := try_spawn({"x": play_area.x + 75.0, "type": 0, "region": province})
 		next_pickup = active + (randf_range(5.0, 8.0) if spawned else SPAWN_RETRY)
@@ -695,6 +711,7 @@ func tick_run(dt: float) -> void:
 			elif type == 0 and absf(object.x - hero.x) < 25.0 and absf(ground_at(object.x) - hero.y) < 43.0:
 				objects.remove_at(i)
 				pack += 1
+				largest_pack = maxi(largest_pack, pack)
 				play_sound(&"pickup")
 			elif type == 1 and absf(object.x - hero.x) < float(object.get("width", 56.0)) * 0.5 and hero.y > ground_at(object.x) - float(object.get("height", 52.0)):
 				objects.remove_at(i)
@@ -747,8 +764,9 @@ func ground_at(x: float) -> float:
 	return floor_y
 
 func spawn_hazard() -> bool:
-	# Leave time for the rightmost player moving toward an incoming hazard.
-	var x := maxf(play_area.x + 35.0, play_area.x * 2.0 / 3.0 + 30.0 + (speed_for(active) + 240.0) * 1.35)
+	# Allow for a herd tier or province change while the hazard approaches.
+	var approach_speed := speed_for(active + SECTION, MAX_HERD_SPEED_TIER) + MOVE_SPEED
+	var x := maxf(play_area.x + 66.0, play_area.x * 2.0 / 3.0 + 65.0 + approach_speed * 1.35)
 	var fauna: Array = RegionalFauna.BY_PROVINCE.get(REGIONS[province], [])
 	if not fauna.is_empty() and randf() < FAUNA_CHANCE:
 		return try_spawn(RegionalFauna.make_hazard(fauna.pick_random(), x))
@@ -905,8 +923,8 @@ func draw_intro() -> void:
 			draw_capy(top + Vector2(201, 135), 1.58, fresh(), 0.0)
 
 func draw_dust() -> void:
-	var top_speed := speed_for(SECTION * MAX_SPEED_STEPS)
-	var intensity := inverse_lerp(BASE_SPEED, top_speed, speed_for(active))
+	var top_speed := speed_for(SECTION * MAX_SPEED_STEPS, MAX_HERD_SPEED_TIER)
+	var intensity := inverse_lerp(BASE_SPEED, top_speed, speed_for(active, largest_pack))
 	for puff in dust_puffs:
 		var progress := puff.z / DUST_LIFETIME
 		var radius := lerpf(3.2, 6.8, intensity) * lerpf(0.7, 1.45, progress)
@@ -1042,22 +1060,40 @@ func smoke() -> void:
 		distinct[item] = true
 	assert(distinct.size() == 24)
 	assert(is_equal_approx(speed_for(75.0), 205.0))
+	for entry in [[5, 200.0], [6, 216.0], [15, 216.0], [16, 232.0],
+			[25, 232.0], [26, 248.0], [50, 248.0]]:
+		assert(is_equal_approx(speed_for(0.0, entry[0]), entry[1]))
+	assert(is_equal_approx(speed_for(75.0, 26), 205.0 * 1.24))
+	assert(hazard_interval(0.0) == Vector2(2.0, 2.7))
+	assert(hazard_interval(12.0 * SECTION).x < hazard_interval(SECTION).x)
+	assert(hazard_interval(23.0 * SECTION).is_equal_approx(Vector2(1.3, 1.85)))
 	active = 74.99
 	tick_run(0.02)
 	assert(region_step == 1)
 	objects.clear()
+	pack = 5
+	objects.append({"x": hero.x, "type": 0, "region": province})
+	tick_run(0.01)
+	assert(pack == 6 and largest_pack == 6)
+	var before_boost := travel
+	tick_run(0.01)
+	assert(is_equal_approx(travel - before_boost, speed_for(active, 6) * 0.01))
+	pack = 0
 	tick_dust(DUST_INTERVAL)
 	assert(not dust_puffs.is_empty())
 	objects.append({"x": hero.x, "type": 0, "region": province})
 	objects.append({"x": hero.x, "type": 1, "sprite": &"rock", "width": 55.0, "height": 43.0})
 	tick_run(0.01)
 	assert(stage == "run" and pack == 0 and invulnerable > 0.0)
+	assert(largest_pack == 6)
 	assert(recoil == CapybaraRig.HIT_TIME)
 	tick_dust(DUST_INTERVAL)
 	assert(dust_puffs.is_empty())
 	var impact_x := hero.x
+	var travel_before_recoil := travel
 	tick_run(0.05)
 	assert(hero.x < impact_x and hit_time > 0.0)
+	assert(is_equal_approx(travel - travel_before_recoil, speed_for(active, 6) * 0.05))
 	recoil = 0.0
 	airborne = true
 	hero.y = ground_at(hero.x) - 1.0
