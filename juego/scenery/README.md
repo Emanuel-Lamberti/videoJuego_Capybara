@@ -9,9 +9,3 @@ La vegetación, la orilla y el relieve se dibujan de punta a punta con los eleme
 El paisaje avanza de acuerdo con el progreso de los 75 segundos de la provincia, con un ritmo más pausado al comienzo y cerca del final. Durante los primeros 3,2 segundos de la nueva provincia, los dos panoramas siguen corriendo y el nuevo aparece desde la derecha con un borde difuminado. El cielo y el camino siguen su desplazamiento. En Santa Fe, el Monumento a la Bandera se aproxima al centro de la vista a mitad del tramo y el muelle queda más adelante.
 
 Los caminos ilustrados de `ground/` se asignan por jurisdicción en `regional_ground.gd`. Comparten la línea de colisión existente y su color y textura cambian con el paisaje durante la transición.
-
-Para probar Santa Fe como primera provincia, ejecutá desde la raíz del proyecto:
-
-```powershell
-.\juego\compilaciones\CapybaRUN.exe -- --santa-fe
-```

@@ -457,12 +457,7 @@ func show_account() -> void:
 func new_route(previous: int = -1) -> void:
 	route = range(REGIONS.size())
 	route.shuffle()
-	if previous < 0 and "--santa-fe" in OS.get_cmdline_user_args():
-		var santa_fe := REGIONS.find("Santa Fe")
-		var slot := route.find(santa_fe)
-		route[slot] = route[0]
-		route[0] = santa_fe
-	elif route[0] == previous:
+	if route[0] == previous:
 		var swap = route[1]
 		route[1] = previous
 		route[0] = swap
@@ -1019,8 +1014,6 @@ func smoke() -> void:
 	assert(RegionalFauna.make_hazard(&"nandu", 0).height > RegionalFauna.make_hazard(&"choique", 0).height)
 	assert(RegionalFauna.make_hazard(&"yaguarete", 0).width > RegionalFauna.make_hazard(&"tapir", 0).width)
 	start_run()
-	if "--santa-fe" in OS.get_cmdline_user_args():
-		assert(REGIONS[province] == "Santa Fe")
 	intro = 1.99
 	_physics_process(0.02)
 	assert(stage == "run")
