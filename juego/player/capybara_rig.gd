@@ -7,7 +7,6 @@ const LAND_TIME := 0.18
 const HIT_TIME := 0.52
 const COATS := ["f3ae80", "907058", "edddc2", "655b59", "cf8c80", "a0b4c4", "ac97bd"]
 const EYES := ["17100f", "557466", "567da0"]
-const CLOTHES := ["393835", "fff2cb", "91bfd1"]
 const HATS := ["544b3d", "dab473", "76a3be"]
 const SHOES := ["383431", "995d40", "fff2cb", "647481"]
 const ROOT := Vector2(79, 116)
@@ -20,13 +19,13 @@ const FEET_FORWARD := Vector4(0.18, -0.32, 0.25, -0.42)
 const HAIR_STYLES := [&"hair", &"fringe", &"ponytail", &"spikes", &"long_hair"]
 const HAT_STYLES := [&"tango_hat", &"beret", &"cap", &"flower_hat", &"hood"]
 const SHIRT_STYLES := [
-	[&"shirt", &"legacy_sleeve", &"legacy_collar"],
-	[&"shirt", &"legacy_sleeve", &"legacy_collar"],
-	[&"shirt", &"legacy_sleeve", &"legacy_collar"],
-	[&"tee", &"tee_sleeve", &"tee_collar"],
-	[&"tank", &"", &"tank_collar"],
-	[&"jersey", &"jersey_sleeve", &"jersey_collar"],
-	[&"tunic", &"tunic_sleeve", &"tunic_collar"],
+	{"far_sleeve": &"legacy_sleeve", "collar": &"legacy_collar", "color": Color("#393835"), "trim": Color("#5a5751"), "tint": Color("#393835")},
+	{"far_sleeve": &"legacy_sleeve", "collar": &"legacy_collar", "color": Color("#fff2cb"), "trim": Color("#e0d1aa"), "tint": Color("#fff2cb")},
+	{"far_sleeve": &"legacy_sleeve", "collar": &"legacy_collar", "color": Color("#91bfd1"), "trim": Color("#b1d8e4"), "tint": Color("#91bfd1")},
+	{"far_sleeve": &"tee_sleeve", "collar": &"tee_collar", "color": Color("#318c84"), "trim": Color("#286e67")},
+	{"far_sleeve": &"", "collar": &"tank_collar", "color": Color("#808554"), "trim": Color("#a5a976")},
+	{"far_sleeve": &"jersey_sleeve", "collar": &"jersey_collar", "color": Color("#fff8e8"), "trim": Color("#fff8e8"), "stripes": true},
+	{"far_sleeve": &"tunic_sleeve", "collar": &"tunic_collar", "color": Color("#943848"), "trim": Color("#f4dbb7"), "draped": true},
 ]
 const BOW_STYLES := [&"bow_blue", &"bow_pink", &"bow_gold"]
 const GLOVE_STYLES := [&"cloth_glove", &"leather_glove"]
@@ -51,13 +50,10 @@ const TEXTURES := {
 	&"beret": preload("res://player/pieces/wardrobe/beret.svg"),
 	&"cap": preload("res://player/pieces/wardrobe/cap.svg"),
 	&"flower_hat": preload("res://player/pieces/wardrobe/flower_hat.svg"),
-	&"tee": preload("res://player/pieces/wardrobe/tee.svg"),
-	&"tank": preload("res://player/pieces/wardrobe/tank.svg"),
 	&"cloth_glove": preload("res://player/pieces/wardrobe/cloth_glove.svg"),
 	&"leather_glove": preload("res://player/pieces/wardrobe/leather_glove.svg"),
 	&"hood": preload("res://player/pieces/wardrobe/hood.svg"),
 	&"skirt": preload("res://player/pieces/wardrobe/skirt.svg"),
-	&"tunic": preload("res://player/pieces/wardrobe/tunic.svg"),
 	&"torso": preload("res://player/pieces/torso.svg"),
 	&"tail": preload("res://player/pieces/tail.svg"),
 	&"head": preload("res://player/pieces/head.svg"),
@@ -71,7 +67,6 @@ const TEXTURES := {
 	&"gasp": preload("res://player/pieces/gasp.svg"),
 	&"hair": preload("res://player/pieces/hair.svg"),
 	&"detail": preload("res://player/pieces/detail.svg"),
-	&"shirt": preload("res://player/pieces/shirt.svg"),
 	&"hat": preload("res://player/pieces/hat.svg"),
 	&"shoe_rear": preload("res://player/pieces/shoe_rear.svg"),
 	&"shoe_front": preload("res://player/pieces/shoe_front.svg"),
@@ -83,10 +78,9 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	var shoes := int(outfit.get("shoes", 0))
 	var shirt := int(outfit.get("shirt", 0))
 	var skirt := int(outfit.get("bottom", 0)) > 0
-	var shirt_style: Array = SHIRT_STYLES[shirt - 1] if shirt > 0 else []
-	var sleeve: StringName = shirt_style[1] if shirt > 0 else &""
-	var argentina_jersey: bool = shirt > 0 and shirt_style[0] == &"jersey"
-	var fabric := Color(CLOTHES[shirt - 1]) if shirt > 0 and shirt <= CLOTHES.size() else Color.WHITE
+	var shirt_style: Dictionary = SHIRT_STYLES[shirt - 1] if shirt > 0 else {}
+	var far_sleeve: StringName = shirt_style.get("far_sleeve", &"")
+	var fabric_tint: Color = shirt_style.get("tint", Color.WHITE)
 	var hat := int(outfit.get("hat", 0))
 	var hair := int(outfit.get("hair", 0))
 	var bow := int(outfit.get("bow", 0))
@@ -146,8 +140,8 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	var dark_coat := coat.darkened(0.25)
 	_leg(canvas, _joint_transform(trunk, REAR, Vector2(20, -4), limbs.x), true, dark_coat, shoes)
 	_leg(canvas, far_front, false, dark_coat, shoes, gloves, true)
-	if sleeve != &"":
-		_piece(canvas, sleeve, far_front, fabric.darkened(0.19))
+	if far_sleeve != &"":
+		_piece(canvas, far_sleeve, far_front, fabric_tint.darkened(0.19))
 
 	_piece(canvas, &"torso", trunk, coat)
 	if int(outfit.get("detail", 0)) > 0:
@@ -156,18 +150,10 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	if skirt:
 		var skirt_swing := (limbs.x + limbs.z * 2.0) * 0.24
 		_piece(canvas, &"skirt", _joint_transform(trunk, Vector2(34, 71), Vector2.ZERO, skirt_swing))
-	if sleeve == &"":
-		_leg(canvas, front_leg, false, coat, shoes, gloves)
-	if shirt > 0 and not argentina_jersey:
-		_piece(canvas, shirt_style[0], trunk, fabric)
-	if sleeve != &"":
-		_leg(canvas, front_leg, false, coat, shoes, gloves)
-		if argentina_jersey:
-			_draw_argentina_jersey(canvas, trunk, trunk.affine_inverse() * front_leg)
-		else:
-			_piece(canvas, sleeve, front_leg, fabric)
+	_leg(canvas, front_leg, false, coat, shoes, gloves)
 	if shirt > 0:
-		_piece(canvas, shirt_style[2], neck, fabric)
+		_draw_shirt(canvas, trunk, trunk.affine_inverse() * front_leg, shirt_style)
+		_piece(canvas, shirt_style.collar, neck, fabric_tint)
 	_piece(canvas, &"head", neck, coat)
 	var shocked := motion == Motion.HIT
 	_piece(canvas, &"blink" if shocked or face == 2 else &"eye", neck, Color.WHITE if shocked or face == 2 else eye)
@@ -190,39 +176,43 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	if canvas != null:
 		canvas.draw_set_transform(Vector2.ZERO)
 
-func _draw_argentina_jersey(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D) -> void:
-	# La silueta incluye torso y manga cercana. El puño se ancla a la pata.
-	var back := Vector2(39, 35)
-	var neck_edge := Vector2(76, 35)
-	var chest := Vector2(120, 75)
-	var cuff_left := leg * Vector2(68, 101)
-	var cuff_right := leg * Vector2(93, 100)
-	var hem := Vector2(30, 99)
-	var bend := leg * Vector2(80, 99) - Vector2(80, 99)
-	var fabric := PackedVector2Array([back])
-	_append_curve(fabric, Vector2(49, 32), Vector2(66, 30), neck_edge)
-	_append_curve(fabric, Vector2(97, 38), Vector2(114, 50), chest)
-	_append_curve(fabric, Vector2(119, 87), cuff_right + Vector2(7, -5), cuff_right)
-	_append_curve(fabric, leg * Vector2(85, 97), leg * Vector2(75, 98), cuff_left)
-	_append_curve(fabric, Vector2(58, 104), Vector2(42, 105), hem)
-	_append_curve(fabric, Vector2(21, 85), Vector2(22, 52), back)
-
-	var cream := Color("#fff8e8")
-	var blue := Color("#78bee4")
+func _draw_shirt(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D, style: Dictionary) -> void:
 	var ink := Color("#241714")
 	canvas.draw_set_transform_matrix(trunk)
-	canvas.draw_colored_polygon(fabric, cream)
-	# Se recortan las rayas contra una sola silueta, incluido el hombro.
-	for stripe in 4:
-		var x := 33.0 + stripe * 23.0
-		var shift := bend.x * float(stripe) / 3.0
-		var band := PackedVector2Array([
-			Vector2(x + 12, 27), Vector2(x + 24, 27),
-			Vector2(x + 15 + shift * 0.45, 68), Vector2(x + 13 + shift, 116),
-			Vector2(x + shift, 116), Vector2(x + 2 + shift * 0.45, 68),
-		])
-		for panel in Geometry2D.intersect_polygons(fabric, band):
-			canvas.draw_colored_polygon(panel, blue)
+	if style.far_sleeve == &"":
+		_draw_tank(canvas, leg, style.color, style.trim, ink)
+		return
+
+	# La silueta incluye torso y manga cercana. El puño se ancla a la pata.
+	var draped: bool = style.get("draped", false)
+	var back := Vector2(34, 36) if draped else Vector2(39, 35)
+	var cuff_left := leg * Vector2(68, 101)
+	var cuff_right := leg * Vector2(93, 100)
+	var hem := Vector2(18, 95) if draped else Vector2(30, 99)
+	var fabric := PackedVector2Array([back])
+	_append_curve(fabric, Vector2(49, 32), Vector2(66, 30), Vector2(76, 35))
+	_append_curve(fabric, Vector2(97, 38), Vector2(114, 50), Vector2(120, 75))
+	_append_curve(fabric, Vector2(119, 87), cuff_right + Vector2(7, -5), cuff_right)
+	_append_curve(fabric, leg * Vector2(85, 97), leg * Vector2(75, 98), cuff_left)
+	var lower_edge := PackedVector2Array([cuff_left])
+	if draped:
+		_append_curve(lower_edge, Vector2(54, 109), Vector2(32, 109), hem)
+	else:
+		_append_curve(lower_edge, Vector2(58, 104), Vector2(42, 105), hem)
+	fabric.append_array(lower_edge.slice(1))
+	_append_curve(fabric, Vector2(21, 85), Vector2(22, 52), back)
+
+	canvas.draw_colored_polygon(fabric, style.color)
+	if style.get("stripes", false):
+		_draw_jersey_stripes(canvas, fabric, (leg * Vector2(80, 99)).x - 80.0)
+	if draped:
+		var braid := PackedVector2Array()
+		for point in lower_edge:
+			braid.append(point + Vector2(1.4, -2.8))
+		canvas.draw_polyline(braid, style.trim, 2.3, true)
+		var fold := PackedVector2Array([Vector2(54, 35)])
+		_append_curve(fold, Vector2(45, 55), Vector2(43, 80), Vector2(39, 100))
+		canvas.draw_polyline(fold, style.color.darkened(0.22), 1.3, true)
 
 	var wrist := PackedVector2Array([cuff_left])
 	_append_curve(wrist, leg * Vector2(75, 98), leg * Vector2(85, 97), cuff_right)
@@ -230,7 +220,7 @@ func _draw_argentina_jersey(canvas: CanvasItem, trunk: Transform2D, leg: Transfo
 	var cuff_depth := leg.basis_xform(Vector2(0, -3.5))
 	for index in range(wrist.size() - 1, -1, -1):
 		cuff.append(wrist[index] + cuff_depth)
-	canvas.draw_colored_polygon(cuff, cream)
+	canvas.draw_colored_polygon(cuff, style.trim)
 	cuff.reverse()
 	cuff.resize(wrist.size())
 	canvas.draw_polyline(cuff, ink, 0.9, true)
@@ -239,6 +229,36 @@ func _draw_argentina_jersey(canvas: CanvasItem, trunk: Transform2D, leg: Transfo
 	var seam := PackedVector2Array([leg * Vector2(72, 77)])
 	_append_curve(seam, leg * Vector2(68, 83), leg * Vector2(67, 91), cuff_left + cuff_depth)
 	canvas.draw_polyline(seam, ink, 1.25, true)
+
+func _draw_tank(canvas: CanvasItem, leg: Transform2D, color: Color, trim: Color, ink: Color) -> void:
+	var back := Vector2(39, 35)
+	var fabric := PackedVector2Array([back])
+	_append_curve(fabric, Vector2(49, 32), Vector2(65, 30), Vector2(74, 35))
+	_append_curve(fabric, Vector2(97, 43), Vector2(113, 55), Vector2(116, 73))
+	var opening := PackedVector2Array([leg * Vector2(91, 88)])
+	_append_curve(opening, leg * Vector2(85, 80), leg * Vector2(72, 83), leg * Vector2(67, 93))
+	_append_curve(fabric, Vector2(114, 82), leg * Vector2(100, 91), opening[0])
+	fabric.append_array(opening.slice(1))
+	_append_curve(fabric, Vector2(58, 102), Vector2(43, 104), Vector2(30, 99))
+	_append_curve(fabric, Vector2(21, 85), Vector2(22, 52), back)
+	canvas.draw_colored_polygon(fabric, color)
+	for index in opening.size():
+		opening[index].y -= 1.7
+	canvas.draw_polyline(opening, trim, 2.4, true)
+	canvas.draw_polyline(fabric, ink, 1.85, true)
+
+func _draw_jersey_stripes(canvas: CanvasItem, fabric: PackedVector2Array, bend: float) -> void:
+	# Se recortan las rayas contra una sola silueta, incluido el hombro.
+	for stripe in 4:
+		var x := 33.0 + stripe * 23.0
+		var shift := bend * float(stripe) / 3.0
+		var band := PackedVector2Array([
+			Vector2(x + 12, 27), Vector2(x + 24, 27),
+			Vector2(x + 15 + shift * 0.45, 68), Vector2(x + 13 + shift, 116),
+			Vector2(x + shift, 116), Vector2(x + 2 + shift * 0.45, 68),
+		])
+		for panel in Geometry2D.intersect_polygons(fabric, band):
+			canvas.draw_colored_polygon(panel, Color("#78bee4"))
 
 func _append_curve(points: PackedVector2Array, control_a: Vector2, control_b: Vector2, end: Vector2) -> void:
 	var start := points[-1]
