@@ -5,6 +5,7 @@ const MOUNTAINS := [1,3,4,8,10,11,13,14,15,16,17,18,21,22]
 const RIVER_REGIONS := [2, 5, 6, 7, 12, 19] # Chaco, Corrientes, Entre Ríos, Formosa, Misiones, Santa Fe.
 const URBAN_REGION := 23 # CABA.
 const RUN_MUSIC := preload("res://audio/xtremefreddy-game-music-loop-6-144641.mp3")
+const MENU_MUSIC := preload("res://audio/xtremefreddy-game-music-loop-7-145285.mp3")
 const SOUND_EFFECTS := {
 	&"button": preload("res://audio/boton.mp3"),
 	&"hit": preload("res://audio/golpe.mp3"),
@@ -101,6 +102,7 @@ var was_jump := false
 var pause_from := "run"
 var escape_down := false
 var music: AudioStreamPlayer
+var menu_music: AudioStreamPlayer
 var sound_players: Dictionary = {}
 var test_mode := false
 var capybara := CapybaraRig.new()
@@ -123,6 +125,11 @@ func _ready() -> void:
 	track.loop = true
 	music.stream = track
 	add_child(music)
+	menu_music = AudioStreamPlayer.new()
+	var menu_track := MENU_MUSIC.duplicate() as AudioStreamMP3
+	menu_track.loop = true
+	menu_music.stream = menu_track
+	add_child(menu_music)
 	for effect in SOUND_EFFECTS:
 		var player := AudioStreamPlayer.new()
 		player.stream = SOUND_EFFECTS[effect]
@@ -251,6 +258,9 @@ func button(value: String, rect: Rect2, action: Callable, primary: bool = false)
 func show_menu() -> void:
 	stage = "menu"
 	music.stop()
+	menu_music.stream_paused = false
+	if not menu_music.playing:
+		menu_music.play()
 	clear_panel()
 	label("CapybaRUN", Rect2(12, 70, 425, 90), 64)
 	label("Argentina de punta a punta", Rect2(12, 156, 425, 40), 21)
@@ -262,6 +272,7 @@ func show_menu() -> void:
 func show_intro() -> void:
 	stage = "intro"
 	intro_step = 0
+	menu_music.stream_paused = true
 	music.stop()
 	build_intro()
 
@@ -297,6 +308,7 @@ func position_intro_skip() -> void:
 
 func show_profiles() -> void:
 	stage = "profile"
+	menu_music.stream_paused = true
 	clear_panel()
 	button("←", Rect2(18, 24, 56, 46), show_menu)
 	label("Perfil %d" % (selected + 1), Rect2(240, 25, 320, 50), 30)
@@ -344,6 +356,7 @@ func show_profiles() -> void:
 
 func show_settings() -> void:
 	stage = "settings"
+	menu_music.stream_paused = true
 	clear_panel()
 	button("←", Rect2(18, 24, 56, 46), show_menu)
 	label("Configuración", Rect2(240, 22, 320, 60), 30)
@@ -435,6 +448,7 @@ func new_route(previous: int = -1) -> void:
 
 func start_run() -> void:
 	stage = "entry"
+	menu_music.stream_paused = true
 	active = 0.0
 	intro = 0.0
 	travel = 0.0
@@ -769,6 +783,7 @@ func spawn_span(object: Dictionary) -> Vector2:
 
 func update_audio_levels() -> void:
 	music.volume_db = -80.0 if music_muted or music_level <= 0.0 else linear_to_db(music_level * 0.27)
+	menu_music.volume_db = music.volume_db
 	var effect_volume := -80.0 if effects_muted or effects_level <= 0.0 else linear_to_db(effects_level * 0.55)
 	for player in sound_players.values():
 		player.volume_db = effect_volume
@@ -903,10 +918,14 @@ func draw_capy(p: Vector2, scale_factor: float, costume: Dictionary, phase: floa
 
 func smoke() -> void:
 	assert(stage == "menu")
+	assert(menu_music.playing and (menu_music.stream as AudioStreamMP3).loop)
+	var menu_playback := menu_music.get_stream_playback()
 	show_intro()
+	assert(menu_music.stream_paused)
 	assert(stage == "intro" and intro_skip.get_global_rect().end.x <= safe_area.end.x)
 	back_intro()
 	assert(stage == "menu")
+	assert(not menu_music.stream_paused and is_same(menu_music.get_stream_playback(), menu_playback))
 	show_intro()
 	advance_intro()
 	assert(stage == "intro" and intro_step == 1)
@@ -1068,6 +1087,7 @@ func smoke() -> void:
 	show_profiles()
 	show_settings()
 	show_menu()
+	menu_music.stop()
 	for player in sound_players.values():
 		player.stop()
 	await get_tree().process_frame
