@@ -4,6 +4,14 @@ const REGIONS := ["Buenos Aires", "Catamarca", "Chaco", "Chubut", "Córdoba", "C
 const MOUNTAINS := [1,3,4,8,10,11,13,14,15,16,17,18,21,22]
 const RIVER_REGIONS := [2, 5, 6, 7, 12, 19] # Chaco, Corrientes, Entre Ríos, Formosa, Misiones, Santa Fe.
 const URBAN_REGION := 23 # CABA.
+const RUN_MUSIC := preload("res://audio/xtremefreddy-game-music-loop-6-144641.mp3")
+const SOUND_EFFECTS := {
+	&"button": preload("res://audio/boton.mp3"),
+	&"hit": preload("res://audio/golpe.mp3"),
+	&"pickup": preload("res://audio/rescate.mp3"),
+	&"jump": preload("res://audio/salto.mp3"),
+	&"defeat": preload("res://audio/derrota.mp3"),
+}
 const INTRO_TITLES := ["Completá el recorrido", "Saltá los peligros", "Rescatá capibaras"]
 const INTRO_TEXT := [
 	"Recorré las 23 provincias y CABA en una partida\npara obtener el logro «Coronado de Gloria».",
@@ -92,8 +100,8 @@ var knob := Vector2.ZERO
 var was_jump := false
 var pause_from := "run"
 var escape_down := false
-var jingle: AudioStreamPlayer
 var music: AudioStreamPlayer
+var sound_players: Dictionary = {}
 var test_mode := false
 var capybara := CapybaraRig.new()
 var scenery := StageScenery.new()
@@ -111,10 +119,15 @@ func _ready() -> void:
 	intro_card.bg_color = Color("f7e9cd")
 	intro_card.set_corner_radius_all(15)
 	music = AudioStreamPlayer.new()
-	jingle = AudioStreamPlayer.new()
+	var track := RUN_MUSIC.duplicate() as AudioStreamMP3
+	track.loop = true
+	music.stream = track
 	add_child(music)
-	add_child(jingle)
-	jingle.stream = melody([72, 76, 79], 0.07, false)
+	for effect in SOUND_EFFECTS:
+		var player := AudioStreamPlayer.new()
+		player.stream = SOUND_EFFECTS[effect]
+		add_child(player)
+		sound_players[effect] = player
 	if OS.has_feature("android"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	get_viewport().size_changed.connect(update_layout)
@@ -228,7 +241,10 @@ func button(value: String, rect: Rect2, action: Callable, primary: bool = false)
 		node.add_theme_stylebox_override(mode, style)
 		node.add_theme_color_override("font_color" if mode == "normal" else "font_" + mode + "_color", INK if primary else PAPER)
 	panel.add_child(node)
-	node.pressed.connect(action)
+	node.pressed.connect(func():
+		play_sound(&"button")
+		action.call()
+	)
 	return node
 
 func show_menu() -> void:
@@ -419,7 +435,10 @@ func start_run() -> void:
 	next_pickup = 4.0
 	was_jump = jump_held()
 	build_hud()
-	region_music()
+	sound_players[&"defeat"].stop()
+	music.volume_db = -80.0 if music_muted or music_level <= 0.0 else linear_to_db(music_level * 0.27)
+	music.stream_paused = false
+	music.play()
 
 func build_hud() -> void:
 	clear_panel()
@@ -461,6 +480,7 @@ func pause_run() -> void:
 func finish() -> void:
 	stage = "end"
 	music.stop()
+	play_sound(&"defeat")
 	clear_panel()
 	label("Partida finalizada", Rect2(0, 103, 800, 65), 40)
 	label("%s puntos" % str(int(score)), Rect2(0, 178, 800, 50), 26)
@@ -557,7 +577,6 @@ func change_region(step: int) -> void:
 		new_route(province)
 	province = route[slot]
 	sign_time = 3.5
-	region_music()
 
 func tick_run(dt: float) -> void:
 	var old_active := active
@@ -587,9 +606,7 @@ func tick_run(dt: float) -> void:
 			airborne = true
 			hero.y = ground_y
 			vertical = -sqrt(2.0 * JUMP_GRAVITY * maxf(0.0, hero.y - jump_apex))
-			if not effects_muted:
-				jingle.volume_db = linear_to_db(maxf(0.001, effects_level * 0.22))
-				jingle.play()
+			play_sound(&"jump")
 	was_jump = held
 	jump_pressed = false
 	if airborne:
@@ -632,10 +649,12 @@ func tick_run(dt: float) -> void:
 			elif type == 0 and absf(object.x - hero.x) < 25.0 and absf(ground_at(object.x) - hero.y) < 43.0:
 				objects.remove_at(i)
 				pack += 1
+				play_sound(&"pickup")
 			elif type == 1 and absf(object.x - hero.x) < float(object.get("width", 56.0)) * 0.5 and hero.y > ground_at(object.x) - float(object.get("height", 52.0)):
 				objects.remove_at(i)
 				impact = true
 	if impact and invulnerable <= 0.0:
+		play_sound(&"hit")
 		dust_puffs.clear()
 		dust_cooldown = 0.0
 		hit_time = 0.0
@@ -721,37 +740,12 @@ func spawn_span(object: Dictionary) -> Vector2:
 	var half_width := 25.0 if object.type == 0 else float(object.get("width", 60.0)) * 0.5
 	return Vector2(x - half_width, x + half_width)
 
-func melody(notes: Array, duration: float, loop: bool) -> AudioStreamWAV:
-	const RATE := 16000
-	var stream := AudioStreamWAV.new()
-	var samples := int(RATE * duration)
-	var data := PackedByteArray()
-	data.resize(samples * notes.size() * 2)
-	for n in notes.size():
-		var freq := 440.0 * pow(2.0, (float(notes[n]) - 69.0) / 12.0)
-		for i in samples:
-			var t := float(i) / RATE
-			var envelope := minf(t / 0.008, 1.0) * (1.0 - float(i) / samples)
-			var wave := sin(TAU * freq * t) + 0.24 * sin(TAU * freq * t * 2.0)
-			data.encode_s16((n * samples + i) * 2, int(10500.0 * wave * envelope))
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = RATE
-	stream.data = data
-	if loop:
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		stream.loop_end = samples * notes.size()
-	return stream
-
-func region_music() -> void:
-	var notes := [60, 64, 67, 64, 62, 65, 69, 65]
-	if province in MOUNTAINS:
-		notes = [57, 60, 64, 57, 67, 64, 62, 60]
-	elif province % 2 == 0:
-		notes = [62, 66, 69, 66, 64, 67, 71, 67]
-	music.stream = melody(notes, 0.26, true)
-	music.volume_db = -80.0 if music_muted else linear_to_db(maxf(0.001, music_level * 0.19))
-	music.stream_paused = false
-	music.play()
+func play_sound(effect: StringName) -> void:
+	if effects_muted or effects_level <= 0.0:
+		return
+	var player: AudioStreamPlayer = sound_players[effect]
+	player.volume_db = linear_to_db(effects_level * 0.55)
+	player.play()
 
 func _draw() -> void:
 	var running := stage in ["entry", "run", "pause", "impact", "end"]
@@ -1042,6 +1036,8 @@ func smoke() -> void:
 	show_profiles()
 	show_settings()
 	show_menu()
+	for player in sound_players.values():
+		player.stop()
 	await get_tree().process_frame
 	print("CapybaRUN smoke OK")
 	get_tree().quit()
