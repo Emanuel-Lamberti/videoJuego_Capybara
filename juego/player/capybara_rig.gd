@@ -30,6 +30,7 @@ const HAT_STYLES := [
 ]
 const HEADWEAR_RECT := Rect2(0, -20, 160, 140)
 const FLOWER_PIN := Vector2(67, 31)
+const PONYTAIL_PIN := Vector2(68, 23)
 const SHIRT_STYLES := [
 	{"far_sleeve": &"legacy_sleeve", "collar": &"legacy_collar", "color": Color("#393835"), "trim": Color("#5a5751"), "tint": Color("#393835")},
 	{"far_sleeve": &"legacy_sleeve", "collar": &"legacy_collar", "color": Color("#fff2cb"), "trim": Color("#e0d1aa"), "tint": Color("#fff2cb")},
@@ -53,6 +54,7 @@ const TEXTURES := {
 	&"tunic_collar": preload("res://player/pieces/wardrobe/tunic_collar.svg"),
 	&"fringe": preload("res://player/pieces/wardrobe/fringe.svg"),
 	&"ponytail": preload("res://player/pieces/wardrobe/ponytail.svg"),
+	&"ponytail_tie": preload("res://player/pieces/wardrobe/ponytail_tie.svg"),
 	&"spikes": preload("res://player/pieces/wardrobe/spikes.svg"),
 	&"long_hair": preload("res://player/pieces/wardrobe/long_hair.svg"),
 	&"bow_blue": preload("res://player/pieces/wardrobe/bow_blue.svg"),
@@ -71,7 +73,6 @@ const TEXTURES := {
 	&"cloth_glove": preload("res://player/pieces/wardrobe/cloth_glove.svg"),
 	&"leather_glove": preload("res://player/pieces/wardrobe/leather_glove.svg"),
 	&"hood": preload("res://player/pieces/wardrobe/hood.svg"),
-	&"skirt": preload("res://player/pieces/wardrobe/skirt.svg"),
 	&"torso": preload("res://player/pieces/torso.svg"),
 	&"tail": preload("res://player/pieces/tail.svg"),
 	&"head": preload("res://player/pieces/head.svg"),
@@ -107,6 +108,7 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	var hat := int(outfit.get("hat", 0))
 	var hat_style: StringName = HAT_STYLES[hat - 1] if hat > 0 else &""
 	var hair := int(outfit.get("hair", 0))
+	var hair_style: StringName = HAIR_STYLES[hair - 1] if hair > 0 and hat_style != &"hood" else &""
 	var bow := int(outfit.get("bow", 0))
 	var gloves := int(outfit.get("gloves", 0))
 	# Los guantes reemplazan el calzado de ambas patas delanteras.
@@ -175,12 +177,15 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 		_piece(canvas, &"detail", trunk)
 	_leg(canvas, back_leg, &"rear", coat, rear_accessory)
 	if skirt:
-		var skirt_swing := (limbs.x + limbs.z * 2.0) * 0.24
-		_piece(canvas, &"skirt", _joint_transform(trunk, Vector2(34, 71), Vector2.ZERO, skirt_swing))
+		_draw_skirt(canvas, trunk, limbs.z, limbs.x)
 	_leg(canvas, front_leg, &"front", coat, front_accessory)
 	if shirt > 0:
-		_draw_shirt(canvas, trunk, trunk.affine_inverse() * front_leg, shirt_style)
+		_draw_shirt(canvas, trunk, trunk.affine_inverse() * front_leg, shirt_style, limbs.z)
 		_piece(canvas, shirt_style.collar, neck, fabric_tint)
+	if hair_style == &"ponytail":
+		var swing := (limbs.y - limbs.w) * 0.24 - head * 1.6
+		_piece(canvas, &"ponytail", _joint_transform(neck, PONYTAIL_PIN, Vector2.ZERO, swing))
+		_piece(canvas, &"ponytail_tie", neck)
 	_piece(canvas, &"head", neck, coat)
 	var shocked := motion == Motion.HIT
 	_piece(canvas, &"blink" if shocked or face == 2 else &"eye", neck, Color.WHITE if shocked or face == 2 else eye)
@@ -192,8 +197,10 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	elif face == 1:
 		mouth = &"happy"
 	_piece(canvas, mouth, neck)
-	if hair > 0 and hat_style != &"hood":
-		_piece(canvas, HAIR_STYLES[hair - 1], neck, coat if hair == 1 else Color.WHITE)
+	if hair_style != &"" and hair_style != &"ponytail":
+		_piece(canvas, hair_style, neck, coat if hair_style == &"hair" else Color.WHITE)
+		if hat_style == &"" and hair_style != &"hair":
+			_piece(canvas, &"hat_ear", neck, coat)
 	var bow_offset := Vector2.ZERO
 	if hat_style != &"":
 		var tint := Color(HATS[hat - 1]) if hat <= HATS.size() else Color.WHITE
@@ -212,7 +219,8 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	if canvas != null:
 		canvas.draw_set_transform(Vector2.ZERO)
 
-func _draw_shirt(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D, style: Dictionary) -> void:
+func _draw_shirt(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D,
+		style: Dictionary, rear_angle: float) -> void:
 	var ink := Color("#241714")
 	canvas.draw_set_transform_matrix(trunk)
 	if style.far_sleeve == &"":
@@ -224,7 +232,7 @@ func _draw_shirt(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D, style
 	var back := Vector2(34, 36) if draped else Vector2(39, 35)
 	var cuff_left := leg * Vector2(68, 101)
 	var cuff_right := leg * Vector2(93, 100)
-	var hem := Vector2(18, 95) if draped else Vector2(30, 99)
+	var hem := Vector2(17 + rear_angle * 9.0, 95 - absf(rear_angle) * 5.0) if draped else Vector2(30, 99)
 	var fabric := PackedVector2Array([back])
 	_append_curve(fabric, Vector2(49, 32), Vector2(66, 30), Vector2(76, 35))
 	_append_curve(fabric, Vector2(97, 38), Vector2(114, 50), Vector2(120, 75))
@@ -232,7 +240,9 @@ func _draw_shirt(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D, style
 	_append_curve(fabric, leg * Vector2(85, 97), leg * Vector2(75, 98), cuff_left)
 	var lower_edge := PackedVector2Array([cuff_left])
 	if draped:
-		_append_curve(lower_edge, Vector2(54, 109), Vector2(32, 109), hem)
+		var middle_hem := Vector2(43, 107) + (hem - Vector2(17, 95)) * 0.45
+		_append_curve(lower_edge, Vector2(57, 110), Vector2(48, 110), middle_hem)
+		_append_curve(lower_edge, middle_hem + Vector2(-8, -5), hem + Vector2(8, 8), hem)
 	else:
 		_append_curve(lower_edge, Vector2(58, 104), Vector2(42, 105), hem)
 	fabric.append_array(lower_edge.slice(1))
@@ -247,8 +257,11 @@ func _draw_shirt(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D, style
 			braid.append(point + Vector2(1.4, -2.8))
 		canvas.draw_polyline(braid, style.trim, 2.3, true)
 		var fold := PackedVector2Array([Vector2(54, 35)])
-		_append_curve(fold, Vector2(45, 55), Vector2(43, 80), Vector2(39, 100))
-		canvas.draw_polyline(fold, style.color.darkened(0.22), 1.3, true)
+		_append_curve(fold, Vector2(45, 56), hem + Vector2(33, -8), hem + Vector2(34, 8))
+		canvas.draw_polyline(fold, style.color.darkened(0.22), 1.5, true)
+		fold = PackedVector2Array([Vector2(46, 37)])
+		_append_curve(fold, Vector2(34, 51), hem + Vector2(16, -22), hem + Vector2(13, 4))
+		canvas.draw_polyline(fold, style.color.darkened(0.18), 1.3, true)
 
 	var wrist := PackedVector2Array([cuff_left])
 	_append_curve(wrist, leg * Vector2(75, 98), leg * Vector2(85, 97), cuff_right)
@@ -265,6 +278,38 @@ func _draw_shirt(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D, style
 	var seam := PackedVector2Array([leg * Vector2(72, 77)])
 	_append_curve(seam, leg * Vector2(68, 83), leg * Vector2(67, 91), cuff_left + cuff_depth)
 	canvas.draw_polyline(seam, ink, 1.25, true)
+
+func _draw_skirt(canvas: CanvasItem, trunk: Transform2D, near_angle: float, far_angle: float) -> void:
+	var waist := Vector2(54, 32)
+	var swing := near_angle * 9.0 + far_angle * 4.0
+	var flare := Vector2(swing, -absf(near_angle) * 5.0)
+	var rear_hem := Vector2(9, 86) + flare
+	var middle_hem := Vector2(30, 100) + flare * 0.7
+	var front_hem := Vector2(58, 105) + flare * 0.3
+	var fabric := PackedVector2Array([waist])
+	_append_curve(fabric, Vector2(31, 33), Vector2(23, 46), Vector2(18, 60))
+	_append_curve(fabric, Vector2(15, 71), rear_hem + Vector2(-3, -5), rear_hem)
+	_append_curve(fabric, rear_hem + Vector2(1, 5), middle_hem + Vector2(-8, 0), middle_hem)
+	_append_curve(fabric, middle_hem + Vector2(7, 5), front_hem + Vector2(-7, 2), front_hem)
+	_append_curve(fabric, front_hem + Vector2(4, 1), front_hem + Vector2(8, 0), front_hem + Vector2(11, -1))
+	_append_curve(fabric, Vector2(58, 82) + flare * 0.22, Vector2(49, 51), waist)
+
+	var ink := Color("#241714")
+	canvas.draw_set_transform_matrix(trunk)
+	canvas.draw_colored_polygon(fabric, Color("#c8a9d6"))
+	var fold := PackedVector2Array([Vector2(46, 39)])
+	_append_curve(fold, Vector2(34, 49), rear_hem + Vector2(18, -18), rear_hem + Vector2(8, 7))
+	canvas.draw_polyline(fold, Color("#9a78ac"), 1.4, true)
+	fold = PackedVector2Array([Vector2(50, 47)])
+	_append_curve(fold, Vector2(44, 59), middle_hem + Vector2(12, -21), middle_hem)
+	canvas.draw_polyline(fold, Color("#9a78ac"), 1.4, true)
+
+	var waistband := PackedVector2Array([waist])
+	_append_curve(waistband, Vector2(49, 51), Vector2(58, 82) + flare * 0.22, front_hem + Vector2(11, -1))
+	_append_curve(waistband, front_hem + Vector2(7, 0), front_hem + Vector2(4, 0), front_hem + Vector2(2, 0))
+	_append_curve(waistband, Vector2(49, 85) + flare * 0.2, Vector2(43, 48), waist + Vector2(-7, 1))
+	canvas.draw_colored_polygon(waistband, Color("#dfc5e9"))
+	canvas.draw_polyline(fabric, ink, 1.85, true)
 
 func _draw_tank(canvas: CanvasItem, leg: Transform2D, color: Color, trim: Color, ink: Color) -> void:
 	var back := Vector2(39, 35)

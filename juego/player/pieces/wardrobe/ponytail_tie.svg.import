@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://1kjxk10llu0n"
-path="res://.godot/imported/skirt.svg-878ca3d5899671174ac5a1ee28f226aa.ctex"
+uid="uid://brb3niriylo6"
+path="res://.godot/imported/ponytail_tie.svg-50a3d32ee7a3763bc8f16745b7426782.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://player/pieces/wardrobe/skirt.svg"
-dest_files=["res://.godot/imported/skirt.svg-878ca3d5899671174ac5a1ee28f226aa.ctex"]
+source_file="res://player/pieces/wardrobe/ponytail_tie.svg"
+dest_files=["res://.godot/imported/ponytail_tie.svg-50a3d32ee7a3763bc8f16745b7426782.ctex"]
 
 [params]
 
