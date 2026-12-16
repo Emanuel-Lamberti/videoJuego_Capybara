@@ -1,5 +1,7 @@
 extends Control
 
+const AvatarCustomizer := preload("res://player/avatar_customizer.gd")
+
 const AVATAR_CHOICES := {
 	"coat": ["Pelaje", "Marrón", "Chocolate", "Claro", "Negro", "Rojo", "Azul", "Violeta"],
 	"detail": ["Detalle", "Liso", "Rayas"],
@@ -107,6 +109,7 @@ var effects_level := 1.0
 var music_muted := false
 var effects_muted := false
 var panel: Control
+var avatar_customizer: AvatarCustomizer
 var hud: Label
 var pause_button: Button
 var intro_skip: Button
@@ -173,6 +176,7 @@ func update_layout() -> void:
 		if visible_safe_area.has_area():
 			safe_area = visible_safe_area
 	panel.position = safe_area.get_center() - LAYOUT_SIZE * 0.5
+	layout_avatar_customizer()
 	# Keep the running surface fixed relative to the bottom during a resize.
 	var new_ground := play_area.y - GROUND_MARGIN
 	var shift := new_ground - ground
@@ -331,49 +335,34 @@ func show_profiles() -> void:
 	stage = "profile"
 	menu_music.stream_paused = true
 	clear_panel()
-	button("←", Rect2(18, 24, 56, 46), show_menu)
-	label("Perfil %d" % (selected + 1), Rect2(240, 25, 320, 50), 30)
-	var p: Dictionary = profiles[selected].duplicate()
-	set_meta("preview", p)
-	var option_index := 0
-	for key in AVATAR_CHOICES:
-		var options: Array = AVATAR_CHOICES[key]
-		var origin := Vector2(310 + (option_index % 2) * 220, 82 + 56 * floori(option_index / 2.0))
-		var caption := label(options[0], Rect2(origin, Vector2(208, 20)), 15)
-		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var item := OptionButton.new()
-		item.position = origin + Vector2(0, 20)
-		item.size = Vector2(208, 32)
-		item.add_theme_font_size_override("font_size", 16)
-		item.get_popup().add_theme_font_size_override("font_size", 17)
-		for choice in options.slice(1):
-			item.add_item(choice)
-		item.select(int(p[key]))
-		item.item_selected.connect(func(index: int):
-			p[key] = index
-			play_sound(&"button")
-			queue_redraw()
-		)
-		panel.add_child(item)
-		option_index += 1
-	button("Guardar avatar", Rect2(310, 428, 428, 44), func():
-		profiles[selected] = p.duplicate()
+	avatar_customizer = AvatarCustomizer.new()
+	panel.add_child(avatar_customizer)
+	avatar_customizer.open(profiles, selected, AVATAR_CHOICES)
+	avatar_customizer.back_requested.connect(show_menu)
+	avatar_customizer.interacted.connect(play_sound.bind(&"button"))
+	avatar_customizer.profile_selected.connect(func(index: int):
+		selected = index
 		save_profile()
-		show_profiles()
-	, true)
-	button("Cambiar perfil", Rect2(310, 480, 208, 44), func():
-		selected = (selected + 1) % profiles.size()
-		save_profile()
-		show_profiles()
 	)
-	button("Nuevo perfil", Rect2(530, 480, 208, 44), func():
+	avatar_customizer.profile_created.connect(func():
 		profiles.append(fresh())
 		selected = profiles.size() - 1
 		save_profile()
-		show_profiles()
+		avatar_customizer.switch_profile(selected)
 	)
-	if p.glory:
-		label("Logro · Coronado de Gloria", Rect2(26, 372, 264, 40), 19)
+	avatar_customizer.avatar_saved.connect(func(index: int, costume: Dictionary):
+		profiles[index] = costume
+		save_profile()
+	)
+	layout_avatar_customizer()
+
+func layout_avatar_customizer() -> void:
+	if stage != "profile" or not is_instance_valid(avatar_customizer):
+		return
+	var area := Rect2(safe_area.position - panel.position, safe_area.size)
+	var touch_layout := OS.has_feature("android")
+	avatar_customizer.arrange(area, touch_layout)
+
 
 func show_settings() -> void:
 	stage = "settings"
@@ -833,19 +822,21 @@ func _draw() -> void:
 	var running := stage in ["entry", "run", "pause", "impact", "end"]
 	var screen := Rect2(Vector2.ZERO, play_area)
 	var distance := travel if running else elapsed * 9.0
+	if stage == "profile":
+		distance = 0.0
 	var scenery_region := province if running else 4
+	if stage == "profile":
+		scenery_region = REGIONS.find("Santa Fe")
 	var section_time := active - region_step * SECTION if running else 0.0
 	var previous := outgoing_province if running else -1
 	scenery.show_region(scenery_region, previous, play_area, ground, section_time, SECTION, distance)
 	if not running:
-		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.43 if stage == "menu" else 0.72))
+		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.12 if stage == "profile" else (0.43 if stage == "menu" else 0.72)))
 		if stage == "intro":
 			draw_intro()
 			return
-		var profile: Dictionary = get_meta("preview", profiles[selected]) if stage == "profile" else profiles[selected]
-		if stage != "settings":
-			var preview := Vector2(155, 332) if stage == "profile" else Vector2(602, 382)
-			draw_capy(panel.position + preview, 2.9 if stage == "profile" else 4.0, profile, elapsed)
+		if stage != "settings" and stage != "profile":
+			draw_capy(panel.position + Vector2(602, 382), 4.0, profiles[selected], elapsed)
 		return
 	for object in objects:
 		var x := float(object.x)

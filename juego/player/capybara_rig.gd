@@ -219,6 +219,48 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	if canvas != null:
 		canvas.draw_set_transform(Vector2.ZERO)
 
+func render_option(canvas: CanvasItem, center: Vector2, size: Vector2, field: String, option: int) -> void:
+	var focus := Vector2(80, 61)
+	var frame := Vector2(154, 116)
+	match field:
+		"hat", "bow":
+			focus = Vector2(105, 25) if field == "hat" else Vector2(81, 18)
+			frame = Vector2(105, 97) if field == "hat" else Vector2(46, 32)
+		"shirt":
+			focus = Vector2(69, 70)
+			frame = Vector2(116, 88)
+		"bottom":
+			focus = Vector2(38, 69)
+			frame = Vector2(76, 85)
+		"shoes", "gloves":
+			focus = Vector2(82, 109)
+			frame = Vector2(40, 24)
+	var zoom := minf(size.x / frame.x, size.y / frame.y)
+	var transform := Transform2D(0.0, Vector2.ONE * zoom, 0.0, center - focus * zoom)
+	match field:
+		"shirt":
+			var shirt: Dictionary = SHIRT_STYLES[option - 1]
+			_draw_shirt(canvas, transform, Transform2D.IDENTITY, shirt, 0.0)
+		"bottom":
+			_draw_skirt(canvas, transform, 0.0, 0.0)
+		"shoes":
+			_piece(canvas, SHOE_STYLES[option][0], transform)
+		"gloves":
+			_piece(canvas, GLOVE_STYLES[option - 1], transform)
+		"bow":
+			_piece(canvas, BOW_STYLES[option - 1], transform)
+		"hat":
+			var style: StringName = HAT_STYLES[option - 1]
+			var tint := Color(HATS[option - 1]) if option <= HATS.size() else Color.WHITE
+			_piece(canvas, style, transform, tint, HEADWEAR_RECT)
+			if style == &"tango_hat":
+				_piece(canvas, &"tango_brim", transform, Color.WHITE, HEADWEAR_RECT)
+			elif style == &"flower_hat":
+				_piece(canvas, &"flower_charm", transform, Color.WHITE, HEADWEAR_RECT)
+		_:
+			render(canvas, transform * ROOT, zoom, {field: option}, Motion.IDLE, 0.0)
+	canvas.draw_set_transform(Vector2.ZERO)
+
 func _draw_shirt(canvas: CanvasItem, trunk: Transform2D, leg: Transform2D,
 		style: Dictionary, rear_angle: float) -> void:
 	var ink := Color("#241714")
