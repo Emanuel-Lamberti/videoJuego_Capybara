@@ -17,7 +17,12 @@ const TAIL := Vector2(17, 60)
 const AIR_TUCK := Vector4(-0.08, -0.08, -0.07, -0.11)
 const FEET_FORWARD := Vector4(0.18, -0.32, 0.25, -0.42)
 const HAIR_STYLES := [&"hair", &"fringe", &"ponytail", &"spikes", &"long_hair"]
-const HAT_STYLES := [&"tango_hat", &"beret", &"cap", &"flower_hat", &"hood"]
+const HAT_STYLES := [
+	&"classic_fedora", &"classic_hat", &"classic_cap",
+	&"tango_hat", &"beret", &"cap", &"flower_hat", &"hood",
+]
+const HEADWEAR_RECT := Rect2(0, -20, 160, 140)
+const FLOWER_PIN := Vector2(67, 31)
 const SHIRT_STYLES := [
 	{"far_sleeve": &"legacy_sleeve", "collar": &"legacy_collar", "color": Color("#393835"), "trim": Color("#5a5751"), "tint": Color("#393835")},
 	{"far_sleeve": &"legacy_sleeve", "collar": &"legacy_collar", "color": Color("#fff2cb"), "trim": Color("#e0d1aa"), "tint": Color("#fff2cb")},
@@ -47,9 +52,15 @@ const TEXTURES := {
 	&"bow_pink": preload("res://player/pieces/wardrobe/bow_pink.svg"),
 	&"bow_gold": preload("res://player/pieces/wardrobe/bow_gold.svg"),
 	&"tango_hat": preload("res://player/pieces/wardrobe/tango_hat.svg"),
+	&"tango_brim": preload("res://player/pieces/wardrobe/tango_brim.svg"),
 	&"beret": preload("res://player/pieces/wardrobe/beret.svg"),
 	&"cap": preload("res://player/pieces/wardrobe/cap.svg"),
 	&"flower_hat": preload("res://player/pieces/wardrobe/flower_hat.svg"),
+	&"flower_charm": preload("res://player/pieces/wardrobe/flower_charm.svg"),
+	&"classic_fedora": preload("res://player/pieces/wardrobe/classic_fedora.svg"),
+	&"classic_hat": preload("res://player/pieces/wardrobe/classic_hat.svg"),
+	&"classic_cap": preload("res://player/pieces/wardrobe/classic_cap.svg"),
+	&"hat_ear": preload("res://player/pieces/wardrobe/hat_ear.svg"),
 	&"cloth_glove": preload("res://player/pieces/wardrobe/cloth_glove.svg"),
 	&"leather_glove": preload("res://player/pieces/wardrobe/leather_glove.svg"),
 	&"hood": preload("res://player/pieces/wardrobe/hood.svg"),
@@ -67,7 +78,6 @@ const TEXTURES := {
 	&"gasp": preload("res://player/pieces/gasp.svg"),
 	&"hair": preload("res://player/pieces/hair.svg"),
 	&"detail": preload("res://player/pieces/detail.svg"),
-	&"hat": preload("res://player/pieces/hat.svg"),
 	&"shoe_rear": preload("res://player/pieces/shoe_rear.svg"),
 	&"shoe_front": preload("res://player/pieces/shoe_front.svg"),
 }
@@ -82,6 +92,7 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	var far_sleeve: StringName = shirt_style.get("far_sleeve", &"")
 	var fabric_tint: Color = shirt_style.get("tint", Color.WHITE)
 	var hat := int(outfit.get("hat", 0))
+	var hat_style: StringName = HAT_STYLES[hat - 1] if hat > 0 else &""
 	var hair := int(outfit.get("hair", 0))
 	var bow := int(outfit.get("bow", 0))
 	var gloves := int(outfit.get("gloves", 0))
@@ -165,14 +176,23 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	elif face == 1:
 		mouth = &"happy"
 	_piece(canvas, mouth, neck)
-	if hair > 0:
+	if hair > 0 and hat_style != &"hood":
 		_piece(canvas, HAIR_STYLES[hair - 1], neck, coat if hair == 1 else Color.WHITE)
-	if hat > HATS.size():
-		_piece(canvas, HAT_STYLES[hat - HATS.size() - 1], neck)
-	elif hat > 0:
-		_piece(canvas, &"hat", neck, Color(HATS[hat - 1]))
+	var bow_offset := Vector2.ZERO
+	if hat_style != &"":
+		var tint := Color(HATS[hat - 1]) if hat <= HATS.size() else Color.WHITE
+		_piece(canvas, hat_style, neck, tint, HEADWEAR_RECT)
+		# La oreja cercana atraviesa el calce. El ala del tango pasa por delante.
+		_piece(canvas, &"hat_ear", neck, coat)
+		if hat_style == &"tango_hat":
+			_piece(canvas, &"tango_brim", neck, Color.WHITE, HEADWEAR_RECT)
+		elif hat_style == &"flower_hat":
+			var swing := (limbs.w - limbs.y) * 0.36 - head * 2.0
+			var charm := _joint_transform(neck, FLOWER_PIN, Vector2.ZERO, swing)
+			_piece(canvas, &"flower_charm", charm, Color.WHITE, HEADWEAR_RECT)
+		bow_offset = Vector2(-8, 23) if hat_style == &"hood" else Vector2(23, -2)
 	if bow > 0:
-		_piece(canvas, BOW_STYLES[bow - 1], neck)
+		_piece(canvas, BOW_STYLES[bow - 1], neck.translated_local(bow_offset))
 	if canvas != null:
 		canvas.draw_set_transform(Vector2.ZERO)
 
@@ -276,7 +296,8 @@ func _leg(canvas: CanvasItem, limb: Transform2D, rear: bool, coat: Color,
 	elif shoes > 0:
 		_piece(canvas, &"shoe_rear" if rear else &"shoe_front", limb, Color(SHOES[(shoes - 1) % SHOES.size()]))
 
-func _piece(canvas: CanvasItem, slot: StringName, transform: Transform2D, tint: Color = Color.WHITE) -> void:
+func _piece(canvas: CanvasItem, slot: StringName, transform: Transform2D,
+		tint: Color = Color.WHITE, bounds: Rect2 = Rect2(0, 0, 160, 120)) -> void:
 	canvas.draw_set_transform_matrix(transform)
-	canvas.draw_texture_rect(TEXTURES[slot], Rect2(0, 0, 160, 120), false, tint)
+	canvas.draw_texture_rect(TEXTURES[slot], bounds, false, tint)
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bojynhblb2lf"
-path="res://.godot/imported/hat.svg-ac5b25a8d9ad82e3e7b30bfb0d86518b.ctex"
+uid="uid://h55auwch081p"
+path="res://.godot/imported/flower_charm.svg-f6b6f99426efd9f26daf2ab682a1fbcd.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://player/pieces/hat.svg"
-dest_files=["res://.godot/imported/hat.svg-ac5b25a8d9ad82e3e7b30bfb0d86518b.ctex"]
+source_file="res://player/pieces/wardrobe/flower_charm.svg"
+dest_files=["res://.godot/imported/flower_charm.svg-f6b6f99426efd9f26daf2ab682a1fbcd.ctex"]
 
 [params]
 
