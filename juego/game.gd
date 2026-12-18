@@ -58,6 +58,12 @@ const PAPER := Color("fff2cb")
 const BASE_SPEED := 200.0
 const MOVE_SPEED := 240.0
 const SECTION := 75.0
+const PROVINCE_DISTANCE := 15000.0
+const JUMP_POINTS := 100
+const CLOSE_JUMP_POINTS := 200
+const CLOSE_JUMP_HEIGHT := 55.0
+const JUMP_SPEED_STEP := 0.01
+const MAX_JUMP_SPEED_BONUS := 0.25
 const MAX_SPEED_STEPS := 24
 const MAX_HERD_SPEED_TIER := 26
 const DUST_LIFETIME := 0.32
@@ -79,8 +85,11 @@ var active := 0.0
 var intro := 0.0
 var elapsed := 0.0
 var region_step := 0
+var region_distance := 0.0
 var travel := 0.0
 var score := 0.0
+var jump_speed_bonus := 0.0
+var jump_bonus_available := false
 var pack := 0
 var largest_pack := 0
 var play_area := LAYOUT_SIZE
@@ -443,13 +452,9 @@ func show_account() -> void:
 		, true)
 	)
 
-func new_route(previous: int = -1) -> void:
+func new_route() -> void:
 	route = range(REGIONS.size())
 	route.shuffle()
-	if route[0] == previous:
-		var swap = route[1]
-		route[1] = previous
-		route[0] = swap
 
 func start_run() -> void:
 	stage = "entry"
@@ -458,9 +463,12 @@ func start_run() -> void:
 	intro = 0.0
 	travel = 0.0
 	score = 0.0
+	jump_speed_bonus = 0.0
+	jump_bonus_available = false
 	pack = 0
 	largest_pack = 0
 	region_step = 0
+	region_distance = 0.0
 	outgoing_province = -1
 	height_above = 0.0
 	vertical = 0.0
@@ -533,6 +541,18 @@ func finish() -> void:
 	label("%s puntos" % str(int(score)), Rect2(0, 178, 800, 50), 26)
 	button("Reintentar", Rect2(241, 255, 318, 57), start_run, true)
 	button("Volver al menú", Rect2(241, 327, 318, 55), show_menu)
+
+func complete_run() -> void:
+	stage = "victory"
+	music.stop()
+	profiles[selected].glory = true
+	save_profile()
+	clear_panel()
+	label("Coronado de Gloria", Rect2(140, 116, 520, 38), 22, INK)
+	label("¡Completaste el juego!", Rect2(140, 161, 520, 58), 38, INK)
+	label("Recorriste las 23 provincias y la Ciudad de Buenos Aires.", Rect2(140, 229, 520, 38), 17, INK)
+	label("%d puntos" % int(score), Rect2(140, 276, 520, 42), 26, INK)
+	button("Volver al menú", Rect2(254, 343, 292, 55), show_menu, true)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -609,7 +629,7 @@ func hazard_interval(seconds: float) -> Vector2:
 
 func tick_dust(dt: float) -> void:
 	# Puff coordinates are independent of the player after emission. Z stores age.
-	var scroll := speed_for(active, largest_pack) * 0.34 * dt
+	var scroll := run_speed(largest_pack) * 0.34 * dt
 	for i in range(dust_puffs.size() - 1, -1, -1):
 		var puff := dust_puffs[i]
 		puff.z += dt
@@ -625,35 +645,14 @@ func tick_dust(dt: float) -> void:
 		dust_puffs.append(Vector3(hero.x - 36.0, hero.y - 5.0, 0.0))
 		dust_cooldown += DUST_INTERVAL
 
-func change_region(step: int) -> void:
-	outgoing_province = province
-	region_step = step
-	var slot := step % REGIONS.size()
-	if slot == 0:
-		profiles[selected].glory = true
-		save_profile()
-		new_route(province)
-	province = route[slot]
-	show_province_sign()
-
 func show_province_sign() -> void:
 	province_sign = load("res://scenery/signs/%s.png" % StageScenery.KEYS[province])
 	sign_time = 3.5
 
 func tick_run(dt: float) -> void:
-	var old_active := active
 	active += dt
-	var end_step := int(active / SECTION)
-	var split := minf(active, float(end_step) * SECTION) if end_step != region_step else active
-	var weight := 1.0 + pack * 0.1
-	score += (split - old_active) * 1000.0 * speed_for(old_active, largest_pack) / BASE_SPEED * weight
-	score += (active - split) * 1000.0 * speed_for(active, largest_pack) / BASE_SPEED * weight
-	if end_step != region_step:
-		change_region(end_step)
-	var prefetch_at := (region_step + 1) * SECTION - 4.0
-	if old_active < prefetch_at and active >= prefetch_at:
-		scenery.prefetch(route[(region_step + 1) % REGIONS.size()], play_area.x)
-	var step := speed_for(active, largest_pack) * dt
+	var step := minf(run_speed(largest_pack) * dt, PROVINCE_DISTANCE - region_distance)
+	score += step * 1000.0 / BASE_SPEED * (1.0 + pack * 0.1)
 	travel += step
 	invulnerable = maxf(0.0, invulnerable - dt)
 	sign_time = maxf(0.0, sign_time - dt)
@@ -662,12 +661,15 @@ func tick_run(dt: float) -> void:
 	landing_time = minf(CapybaraRig.LAND_TIME, landing_time + dt)
 	var ground_y := ground_at(hero.x)
 	var held := jump_held()
+	var jumped := false
 	if recoil <= 0.0:
 		hero.x = clampf(hero.x + direction() * dt * MOVE_SPEED, 25.0, play_area.x * 2.0 / 3.0)
 		if (held or jump_pressed) and not was_jump and not airborne:
 			airborne = true
 			hero.y = ground_y
 			vertical = -sqrt(2.0 * JUMP_GRAVITY * maxf(0.0, hero.y - jump_apex))
+			jumped = true
+			jump_bonus_available = true
 			play_sound(&"jump")
 	was_jump = held
 	jump_pressed = false
@@ -682,13 +684,14 @@ func tick_run(dt: float) -> void:
 			vertical = maxf(0.0, vertical)
 	if active >= spawn_at:
 		var spawned := spawn_hazard()
-		var interval := hazard_interval(active)
+		var interval := hazard_interval(region_step * SECTION)
 		spawn_at = active + (randf_range(interval.x, interval.y) if spawned else SPAWN_RETRY)
 	if active >= next_pickup:
 		var spawned := try_spawn({"x": play_area.x + 75.0, "type": 0, "region": province})
 		next_pickup = active + (randf_range(5.0, 8.0) if spawned else SPAWN_RETRY)
 	var impact := false
 	var step_impact := false
+	var close_clearance: Dictionary = {}
 	for kind in [0, 1]:
 		for i in range(objects.size() - 1, -1, -1):
 			var object := objects[i]
@@ -700,6 +703,9 @@ func tick_run(dt: float) -> void:
 			if object.x < -440.0:
 				objects.remove_at(i)
 				continue
+			if jump_bonus_available and airborne and type != 0 and not object.get("jump_rewarded", false):
+				if is_close_jump(object, step, previous_x):
+					close_clearance = object
 			if type == 2:
 				if old_x >= previous_x and object.x < hero.x and hero.y > float(object.top) + 4.0:
 					impact = true
@@ -717,6 +723,15 @@ func tick_run(dt: float) -> void:
 			elif type == 1 and absf(object.x - hero.x) < float(object.get("width", 56.0)) * 0.5 and hero.y > ground_at(object.x) - float(object.get("height", 52.0)):
 				objects.remove_at(i)
 				impact = true
+	if jumped:
+		score += JUMP_POINTS
+		jump_speed_bonus = minf(MAX_JUMP_SPEED_BONUS, jump_speed_bonus + JUMP_SPEED_STEP)
+	if impact:
+		jump_bonus_available = false
+	elif not close_clearance.is_empty():
+		score += CLOSE_JUMP_POINTS
+		close_clearance["jump_rewarded"] = true
+		jump_bonus_available = false
 	if impact and invulnerable <= 0.0:
 		play_sound(&"hit")
 		dust_puffs.clear()
@@ -741,10 +756,44 @@ func tick_run(dt: float) -> void:
 		hero.y = floor_y
 		airborne = false
 		vertical = 0.0
+		jump_bonus_available = false
 	riders.push_front(hero)
 	if riders.size() > 25:
 		riders.pop_back()
-	hud.text = "%s  ·  ×%.1f" % [str(int(score)), 1.0 + pack * 0.1]
+	update_route_progress(step)
+	if stage == "run":
+		hud.text = "%d  ·  ×%.1f  ·  %d/%d" % [int(score), 1.0 + pack * 0.1, region_step + 1, route.size()]
+
+func run_speed(companions: int, provinces_ahead: int = 0) -> float:
+	return speed_for((region_step + provinces_ahead) * SECTION, companions) * (1.0 + jump_speed_bonus)
+
+func update_route_progress(distance: float) -> void:
+	var previous := region_distance
+	region_distance += distance
+	var next := region_step + 1
+	if region_distance >= PROVINCE_DISTANCE:
+		if next == route.size():
+			complete_run()
+			return
+		region_distance = 0.0
+		outgoing_province = province
+		region_step = next
+		province = route[region_step]
+		show_province_sign()
+	elif next < route.size() and previous < PROVINCE_DISTANCE - 800.0 and region_distance >= PROVINCE_DISTANCE - 800.0:
+		scenery.prefetch(route[next], play_area.x)
+
+func is_close_jump(object: Dictionary, scroll_step: float, previous_x: float) -> bool:
+	var span := spawn_span(object)
+	var platform: bool = object.type == 2
+	var edge := span.x if platform else span.y
+	if previous_x > edge + scroll_step or hero.x < edge:
+		return false
+	var obstacle_top := float(object.top) if platform else ground_at(object.x) - float(object.get("height", 52.0))
+	if object.type == 3:
+		obstacle_top = ground - 2.0
+	var clearance := obstacle_top - hero.y
+	return clearance >= 0.0 and clearance <= CLOSE_JUMP_HEIGHT
 
 func tick_hit(dt: float) -> void:
 	if recoil <= 0.0:
@@ -766,7 +815,7 @@ func ground_at(x: float) -> float:
 
 func spawn_hazard() -> bool:
 	# Allow for a herd tier or province change while the hazard approaches.
-	var approach_speed := speed_for(active + SECTION, MAX_HERD_SPEED_TIER) + MOVE_SPEED
+	var approach_speed := run_speed(MAX_HERD_SPEED_TIER, 1) + MOVE_SPEED
 	var x := maxf(play_area.x + 66.0, play_area.x * 2.0 / 3.0 + 65.0 + approach_speed * 1.35)
 	var fauna: Array = RegionalFauna.BY_PROVINCE.get(REGIONS[province], [])
 	if not fauna.is_empty() and randf() < FAUNA_CHANCE:
@@ -819,7 +868,7 @@ func play_sound(effect: StringName) -> void:
 	player.play()
 
 func _draw() -> void:
-	var running := stage in ["entry", "run", "pause", "impact", "end"]
+	var running := stage in ["entry", "run", "pause", "impact", "end", "victory"]
 	var screen := Rect2(Vector2.ZERO, play_area)
 	var distance := travel if running else elapsed * 9.0
 	if stage == "profile":
@@ -827,7 +876,9 @@ func _draw() -> void:
 	var scenery_region := province if running else 4
 	if stage == "profile":
 		scenery_region = REGIONS.find("Santa Fe")
-	var section_time := active - region_step * SECTION if running else 0.0
+	var section_time := region_distance / PROVINCE_DISTANCE * SECTION if running else 0.0
+	if stage == "victory":
+		section_time += StageScenery.TRANSITION_TIME
 	var previous := outgoing_province if running else -1
 	scenery.show_region(scenery_region, previous, play_area, ground, section_time, SECTION, distance)
 	if not running:
@@ -900,8 +951,10 @@ func _draw() -> void:
 		var center := joystick_center()
 		draw_circle(center, 55, Color(1, 1, 1, 0.17))
 		draw_circle(center + Vector2(clampf(knob.x, -35, 35), 0), 20, Color(PAPER, 0.7))
-	if stage in ["pause", "end"]:
+	if stage in ["pause", "end", "victory"]:
 		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.76))
+	if stage == "victory":
+		draw_style_box(intro_card, Rect2(panel.position + Vector2(132, 105), Vector2(536, 315)))
 
 func draw_intro() -> void:
 	var top := panel.position + Vector2(142, 140)
@@ -926,8 +979,8 @@ func draw_intro() -> void:
 			draw_capy(top + Vector2(201, 135), 1.58, fresh(), 0.0)
 
 func draw_dust() -> void:
-	var top_speed := speed_for(SECTION * MAX_SPEED_STEPS, MAX_HERD_SPEED_TIER)
-	var intensity := inverse_lerp(BASE_SPEED, top_speed, speed_for(active, largest_pack))
+	var top_speed := speed_for(SECTION * MAX_SPEED_STEPS, MAX_HERD_SPEED_TIER) * (1.0 + MAX_JUMP_SPEED_BONUS)
+	var intensity := inverse_lerp(BASE_SPEED, top_speed, run_speed(largest_pack))
 	for puff in dust_puffs:
 		var progress := puff.z / DUST_LIFETIME
 		var radius := lerpf(3.2, 6.8, intensity) * lerpf(0.7, 1.45, progress)
@@ -1070,6 +1123,9 @@ func smoke() -> void:
 	assert(hazard_interval(23.0 * SECTION).is_equal_approx(Vector2(1.3, 1.85)))
 	active = 74.99
 	tick_run(0.02)
+	assert(region_step == 0)
+	region_distance = PROVINCE_DISTANCE - 1.0
+	tick_run(0.02)
 	assert(region_step == 1)
 	objects.clear()
 	pack = 5
@@ -1078,7 +1134,7 @@ func smoke() -> void:
 	assert(pack == 6 and largest_pack == 6)
 	var before_boost := travel
 	tick_run(0.01)
-	assert(is_equal_approx(travel - before_boost, speed_for(active, 6) * 0.01))
+	assert(is_equal_approx(travel - before_boost, run_speed(6) * 0.01))
 	pack = 0
 	tick_dust(DUST_INTERVAL)
 	assert(not dust_puffs.is_empty())
@@ -1094,7 +1150,7 @@ func smoke() -> void:
 	var travel_before_recoil := travel
 	tick_run(0.05)
 	assert(hero.x < impact_x and hit_time > 0.0)
-	assert(is_equal_approx(travel - travel_before_recoil, speed_for(active, 6) * 0.05))
+	assert(is_equal_approx(travel - travel_before_recoil, run_speed(6) * 0.05))
 	recoil = 0.0
 	airborne = true
 	hero.y = ground_at(hero.x) - 1.0
@@ -1110,10 +1166,6 @@ func smoke() -> void:
 	_physics_process(0.05)
 	assert(active == frozen)
 	stage = "run"
-	active = 1799.99
-	region_step = 23
-	tick_run(0.02)
-	assert(region_step == 24 and profiles[selected].glory)
 	assert(is_equal_approx(speed_for(1800.0), speed_for(3600.0)))
 	invulnerable = 0.0
 	objects.clear()
@@ -1130,6 +1182,35 @@ func smoke() -> void:
 	assert(stage == "impact")
 	_physics_process(CapybaraRig.HIT_TIME)
 	assert(stage == "end")
+	start_run()
+	stage = "run"
+	spawn_at = INF
+	next_pickup = INF
+	jump_touch = 0
+	was_jump = false
+	tick_run(0.01)
+	assert(is_equal_approx(score, JUMP_POINTS + 10.0))
+	assert(is_equal_approx(active, 0.01))
+	assert(is_equal_approx(run_speed(0), BASE_SPEED * (1.0 + JUMP_SPEED_STEP)))
+	var close_rock := {"x": hero.x - 27.0, "type": 1, "width": 56.0, "height": 43.0}
+	objects.append(close_rock)
+	hero.y = ground - 62.0
+	vertical = 0.0
+	var before_clearance := score
+	tick_run(0.01)
+	assert(is_equal_approx(score - before_clearance, CLOSE_JUMP_POINTS + 10.1))
+	assert(close_rock.get("jump_rewarded", false) and not jump_bonus_available)
+	jump_touch = -1
+	airborne = false
+	was_jump = false
+	hero.y = ground
+	objects.clear()
+	var completed_route := route.duplicate()
+	for index in completed_route.size():
+		assert(stage == "run" and province == completed_route[index])
+		region_distance = PROVINCE_DISTANCE - 1.0
+		tick_run(0.01)
+	assert(stage == "victory" and profiles[selected].glory and route == completed_route)
 	show_profiles()
 	show_settings()
 	show_menu()
