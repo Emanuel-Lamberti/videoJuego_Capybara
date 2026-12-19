@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://i7x6lysvlhcu"
-path="res://.godot/imported/yacare.svg-720c80a27d4b8296cc03128c7fe4f757.ctex"
+uid="uid://cijvnklmocdkv"
+path="res://.godot/imported/yacare.png-0b552e8150cccd60dbd0c0b29e852d02.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://obstacles/fauna/yacare.svg"
-dest_files=["res://.godot/imported/yacare.svg-720c80a27d4b8296cc03128c7fe4f757.ctex"]
+source_file="res://obstacles/fauna/yacare.png"
+dest_files=["res://.godot/imported/yacare.png-0b552e8150cccd60dbd0c0b29e852d02.ctex"]
 
 [params]
 
@@ -32,6 +32,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

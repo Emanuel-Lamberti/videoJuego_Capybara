@@ -909,7 +909,9 @@ func _draw() -> void:
 				var bounds := Rect2(span.x, y - height, span.y - span.x, height)
 				if object.has("animal"):
 					var texture: Texture2D = RegionalFauna.SPECIES[object.animal][0]
-					draw_set_transform(Vector2(2.0 * x, 0), 0.0, Vector2(-1, 1))
+					# El sprite del yacaré ya mira hacia la izquierda.
+					if object.animal != &"yacare":
+						draw_set_transform(Vector2(2.0 * x, 0), 0.0, Vector2(-1, 1))
 					draw_texture_rect(texture, bounds, false)
 					draw_set_transform(Vector2.ZERO)
 				else:

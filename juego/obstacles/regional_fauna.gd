@@ -29,9 +29,9 @@ const BY_PROVINCE := {
 # Textures and heights in game pixels. Taller obstacles call for a held jump.
 const SPECIES := {
 	&"yaguarete": [preload("res://obstacles/fauna/yaguarete.png"), 78.0],
-	&"tapir": [preload("res://obstacles/fauna/tapir.png"), 58.0],
+	&"tapir": [preload("res://obstacles/fauna/tapir.png"), 76.0],
 	&"caraya": [preload("res://obstacles/fauna/caraya.png"), 56.0],
-	&"yacare": [preload("res://obstacles/fauna/yacare.svg"), 36.0],
+	&"yacare": [preload("res://obstacles/fauna/yacare.png"), 66.0],
 	&"venado_pampas": [preload("res://obstacles/fauna/venado_pampas.png"), 72.0],
 	&"vizcacha": [preload("res://obstacles/fauna/vizcacha.png"), 38.0],
 	&"nandu": [preload("res://obstacles/fauna/nandu.png"), 105.0],
@@ -42,7 +42,7 @@ const SPECIES := {
 	&"zorro_gris": [preload("res://obstacles/fauna/zorro_gris.png"), 46.0],
 	&"peludo": [preload("res://obstacles/fauna/peludo.png"), 33.0],
 	&"ciervo_pantanos": [preload("res://obstacles/fauna/ciervo_pantanos.png"), 78.0],
-	&"puma": [preload("res://obstacles/fauna/puma.png"), 56.0],
+	&"puma": [preload("res://obstacles/fauna/puma.png"), 72.0],
 	&"guanaco": [preload("res://obstacles/fauna/guanaco.png"), 83.0],
 	&"mara": [preload("res://obstacles/fauna/mara.png"), 41.0],
 	&"pecari": [preload("res://obstacles/fauna/pecari.png"), 45.0],
@@ -63,10 +63,15 @@ const SPECIES := {
 	&"castor": [preload("res://obstacles/fauna/castor.png"), 35.0],
 }
 
+const PROPORTIONAL_WIDTH_LIMITS := {&"yacare": 136.0, &"puma": 155.0, &"tapir": 125.0}
+
 static func make_hazard(species: StringName, x: float) -> Dictionary:
 	var entry: Array = SPECIES[species]
 	var texture: Texture2D = entry[0]
 	var height: float = entry[1]
 	var aspect := texture.get_width() / float(texture.get_height())
-	var width := minf(height * aspect, 126.0 if species == &"yaguarete" else 110.0)
+	var width_limit: float = PROPORTIONAL_WIDTH_LIMITS.get(species, 126.0 if species == &"yaguarete" else 110.0)
+	var width := minf(height * aspect, width_limit)
+	if PROPORTIONAL_WIDTH_LIMITS.has(species):
+		height = width / aspect
 	return {"type": 1, "x": x, "width": width, "height": height, "animal": species}
