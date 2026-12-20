@@ -74,6 +74,8 @@ const JUMP_GRAVITY := 1300.0
 const FALL_GRAVITY := 1100.0
 const JUMP_RELEASE_SPEED := 165.0
 const PICKUP_CLEARANCE := 90.0
+const CONDOR_INTERVAL := Vector2(11.0, 17.0)
+const CONDOR_APPROACH_CLEARANCE := 0.76
 const SPAWN_RETRY := 0.15
 const SAVE := "user://profiles.json"
 
@@ -108,6 +110,7 @@ var step_recoil := false
 var sign_time := 0.0
 var province_sign: Texture2D
 var spawn_at := 0.0
+var next_condor := 0.0
 var next_pickup := 0.0
 var objects: Array[Dictionary] = []
 var riders: Array[Vector2] = []
@@ -488,6 +491,7 @@ func start_run() -> void:
 	province = route[0]
 	show_province_sign()
 	spawn_at = 0.3
+	next_condor = 7.0
 	next_pickup = 4.0
 	was_jump = jump_held()
 	build_hud()
@@ -703,7 +707,7 @@ func tick_run(dt: float) -> void:
 			if object.x < -440.0:
 				objects.remove_at(i)
 				continue
-			if jump_bonus_available and airborne and type != 0 and not object.get("jump_rewarded", false):
+			if jump_bonus_available and airborne and type in [1, 2, 3] and not object.get("jump_rewarded", false):
 				if is_close_jump(object, step, previous_x):
 					close_clearance = object
 			if type == 2:
@@ -721,6 +725,9 @@ func tick_run(dt: float) -> void:
 				largest_pack = maxi(largest_pack, pack)
 				play_sound(&"pickup")
 			elif type == 1 and absf(object.x - hero.x) < float(object.get("width", 56.0)) * 0.5 and hero.y > ground_at(object.x) - float(object.get("height", 52.0)):
+				objects.remove_at(i)
+				impact = true
+			elif type == RegionalFauna.CONDOR_KIND and condor_hits_player(object, old_x, previous_x):
 				objects.remove_at(i)
 				impact = true
 	if jumped:
@@ -779,6 +786,7 @@ func update_route_progress(distance: float) -> void:
 		outgoing_province = province
 		region_step = next
 		province = route[region_step]
+		next_condor = active + 7.0
 		show_province_sign()
 	elif next < route.size() and previous < PROVINCE_DISTANCE - 800.0 and region_distance >= PROVINCE_DISTANCE - 800.0:
 		scenery.prefetch(route[next], play_area.x)
@@ -794,6 +802,14 @@ func is_close_jump(object: Dictionary, scroll_step: float, previous_x: float) ->
 		obstacle_top = ground - 2.0
 	var clearance := obstacle_top - hero.y
 	return clearance >= 0.0 and clearance <= CLOSE_JUMP_HEIGHT
+
+func condor_hits_player(object: Dictionary, old_x: float, previous_x: float) -> bool:
+	var altitude := RegionalFauna.condor_y(ground, active - float(object.spawn_time))
+	var relative := float(object.x) - hero.x
+	var previous := old_x - previous_x
+	# Sweep the horizontal overlap while using the torso, leaving the wing tips forgiving.
+	return minf(relative, previous) < 66.0 and maxf(relative, previous) > -66.0 \
+		and hero.y > altitude - 19.0 and hero.y - 47.0 < altitude + 22.0
 
 func tick_hit(dt: float) -> void:
 	if recoil <= 0.0:
@@ -817,6 +833,11 @@ func spawn_hazard() -> bool:
 	# Allow for a herd tier or province change while the hazard approaches.
 	var approach_speed := run_speed(MAX_HERD_SPEED_TIER, 1) + MOVE_SPEED
 	var x := maxf(play_area.x + 66.0, play_area.x * 2.0 / 3.0 + 65.0 + approach_speed * 1.35)
+	if active >= next_condor and REGIONS[province] in RegionalFauna.CONDOR_PROVINCES:
+		if not try_spawn(RegionalFauna.make_condor(x, active)):
+			return false
+		next_condor = active + randf_range(CONDOR_INTERVAL.x, CONDOR_INTERVAL.y)
+		return true
 	var fauna: Array = RegionalFauna.BY_PROVINCE.get(REGIONS[province], [])
 	if not fauna.is_empty() and randf() < FAUNA_CHANCE:
 		return try_spawn(RegionalFauna.make_hazard(fauna.pick_random(), x))
@@ -839,10 +860,16 @@ func spawn_hazard() -> bool:
 func try_spawn(candidate: Dictionary) -> bool:
 	var span := spawn_span(candidate)
 	for object in objects:
-		if (candidate.type == 0) == (object.type == 0):
+		var pickup_pair: bool = (candidate.type == 0) != (object.type == 0)
+		var condor_pair: bool = candidate.type == RegionalFauna.CONDOR_KIND or object.type == RegionalFauna.CONDOR_KIND
+		if not pickup_pair and not condor_pair:
 			continue
 		var other := spawn_span(object)
-		if span.x < other.y + PICKUP_CLEARANCE and span.y > other.x - PICKUP_CLEARANCE:
+		var clearance := PICKUP_CLEARANCE
+		if not pickup_pair:
+			var max_speed := speed_for((region_step + 1) * SECTION, MAX_HERD_SPEED_TIER) * (1.0 + MAX_JUMP_SPEED_BONUS)
+			clearance = (max_speed + MOVE_SPEED) * CONDOR_APPROACH_CLEARANCE
+		if span.x < other.y + clearance and span.y > other.x - clearance:
 			return false
 	objects.append(candidate)
 	return true
@@ -894,6 +921,8 @@ func _draw() -> void:
 		var span := spawn_span(object)
 		if span.x > play_area.x and object.type != 0 and stage == "run":
 			var notice := Vector2(safe_area.end.x - 28.0, float(object.get("top", ground)) - 27.0)
+			if object.type == RegionalFauna.CONDOR_KIND:
+				notice.y = RegionalFauna.condor_y(ground, active - float(object.spawn_time))
 			draw_circle(notice, 18, Color("f4b657"))
 			draw_string(ThemeDB.fallback_font, notice + Vector2(-11, 7), "!", HORIZONTAL_ALIGNMENT_CENTER, 22, 21, INK)
 			continue
@@ -922,6 +951,11 @@ func _draw() -> void:
 			3:
 				var height := float(object.height)
 				draw_texture_rect(HAZARD_TEXTURES[&"stream"], Rect2(span.x, ground - height * 0.3, span.y - span.x, height), false)
+			RegionalFauna.CONDOR_KIND:
+				var flight_time := active - float(object.spawn_time)
+				var center := Vector2(x, RegionalFauna.condor_y(ground, flight_time))
+				var bounds := Rect2(center - RegionalFauna.CONDOR_SIZE * 0.5, RegionalFauna.CONDOR_SIZE)
+				draw_texture_rect_region(RegionalFauna.CONDOR_SPRITE, bounds, RegionalFauna.condor_frame(flight_time))
 	draw_dust()
 	for i in mini(pack, 20):
 		if riders.is_empty():

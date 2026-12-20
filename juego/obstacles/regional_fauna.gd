@@ -1,5 +1,16 @@
 extends RefCounted
 
+const CONDOR_PROVINCES := [
+	"Jujuy", "Salta", "Tucumán", "Catamarca", "La Rioja", "San Juan", "Mendoza",
+	"Neuquén", "Río Negro", "Chubut", "Santa Cruz", "Tierra del Fuego",
+]
+const CONDOR_KIND := 4
+const CONDOR_SPRITE := preload("res://obstacles/fauna/condor-flight.png")
+const CONDOR_FRAME := Vector2(256, 192)
+const CONDOR_SIZE := Vector2(144, 108)
+const CONDOR_WINGBEATS := [0, 1, 2, 1]
+const CONDOR_ALTITUDE := 125.0
+
 const BY_PROVINCE := {
 	"Misiones": [&"yaguarete", &"tapir", &"caraya"],
 	"Corrientes": [&"yacare", &"venado_pampas"],
@@ -49,7 +60,7 @@ const SPECIES := {
 	&"charata": [preload("res://obstacles/fauna/charata.png"), 45.0],
 	&"vicuna": [preload("res://obstacles/fauna/vicuna.png"), 74.0],
 	&"llama": [preload("res://obstacles/fauna/llama.png"), 86.0],
-	&"taruca": [preload("res://obstacles/fauna/taruca.svg"), 63.0],
+	&"taruca": [preload("res://obstacles/fauna/taruca.png"), 63.0],
 	&"zorro_colorado": [preload("res://obstacles/fauna/zorro_colorado.png"), 51.0],
 	&"cuis": [preload("res://obstacles/fauna/cuis.svg"), 25.0],
 	&"tuco_tuco": [preload("res://obstacles/fauna/tuco_tuco.svg"), 25.0],
@@ -75,3 +86,13 @@ static func make_hazard(species: StringName, x: float) -> Dictionary:
 	if PROPORTIONAL_WIDTH_LIMITS.has(species):
 		height = width / aspect
 	return {"type": 1, "x": x, "width": width, "height": height, "animal": species}
+
+static func make_condor(x: float, time: float) -> Dictionary:
+	return {"type": CONDOR_KIND, "x": x, "width": CONDOR_SIZE.x, "spawn_time": time}
+
+static func condor_y(floor_y: float, time: float) -> float:
+	return floor_y - CONDOR_ALTITUDE + sin(time * TAU * 0.8) * 7.0
+
+static func condor_frame(time: float) -> Rect2:
+	var frame: int = CONDOR_WINGBEATS[floori(time * 8.0) % CONDOR_WINGBEATS.size()]
+	return Rect2(Vector2(frame * CONDOR_FRAME.x, 0), CONDOR_FRAME)
