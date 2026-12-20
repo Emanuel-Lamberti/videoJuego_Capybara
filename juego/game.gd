@@ -1048,6 +1048,13 @@ func smoke() -> void:
 					covered += strip.size.x
 		assert(is_equal_approx(covered, width))
 		assert(is_equal_approx(road_covered, width))
+		scenery.show_region(19, -1, Vector2(width, 540), ground, SECTION * 0.45, SECTION, 200.0)
+		var edge := 0.0
+		for strip in scenery.strips:
+			if strip.visible:
+				assert(is_equal_approx(strip.position.x, edge))
+				edge += strip.size.x
+		assert(is_equal_approx(edge, width))
 	assert(scenery.get_tile(19, 3).get_size() == StageScenery.TEXTURE_SIZE)
 	assert(RegionalFauna.BY_PROVINCE.size() == REGIONS.size() - 1)
 	for region in REGIONS:

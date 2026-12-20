@@ -13,6 +13,16 @@ const GroundArt = preload("res://scenery/regional_ground.gd")
 const TRANSITION := preload("res://scenery/panorama_transition.gdshader")
 const ROAD_WIDTH := 1040.0
 
+class PanoramaStrip extends Node2D:
+	var size := Vector2.ZERO:
+		set(value):
+			if size != value:
+				size = value
+				queue_redraw()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color.WHITE)
+
 # Matches the jurisdiction order used by the route.
 const KEYS := [
 	"buenos_aires",
@@ -44,7 +54,7 @@ const KEYS := [
 var current_region := -1
 var previous_region := -1
 var tiles: Dictionary = {}
-var strips: Array[ColorRect] = []
+var strips: Array[PanoramaStrip] = []
 var view := Vector2.ZERO
 var floor_y := 0.0
 var sky_distance := 0.0
@@ -54,8 +64,7 @@ var blend := 1.0
 func _ready() -> void:
 	z_index = -1
 	for i in TILE_COUNT * 2 + 5:
-		var strip := ColorRect.new()
-		strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var strip := PanoramaStrip.new()
 		strip.hide()
 		var shader_material := ShaderMaterial.new()
 		shader_material.shader = TRANSITION
@@ -97,6 +106,8 @@ func show_region(region: int, outgoing_region: int, bounds: Vector2, ground_y: f
 		var old_offset := offset_for(view.x, camera_progress(duration + time, duration))
 		used = show_transition(old_offset)
 		used = show_road_transition(used)
+	else:
+		used = show_panorama()
 	for i in range(used, strips.size()):
 		strips[i].hide()
 	queue_redraw()
@@ -111,6 +122,27 @@ func get_tile(region: int, index: int) -> Texture2D:
 		tiles[key] = load(tile_path(region, index))
 	return tiles[key]
 
+static func detail_profile(tile: int) -> int:
+	match tile:
+		3: return 2
+		4: return 3
+		_: return 1
+
+func show_panorama() -> int:
+	var first := floori(offset / TILE_SIZE.x)
+	var last := mini(TILE_COUNT, ceili((offset + view.x) / TILE_SIZE.x))
+	var used := 0
+	for i in range(first, last):
+		var x := i * TILE_SIZE.x - offset
+		var start := maxf(0.0, x)
+		var width := minf(view.x, x + TILE_SIZE.x) - start
+		var texture := get_tile(current_region, i)
+		setup_strip(used, Rect2(start, floor_y - GROUND_LINE, width, TILE_SIZE.y),
+			texture, texture, Vector2.ONE * (start - x), TILE_SIZE.x,
+			Color.WHITE, Color.WHITE, Vector2i.ONE * detail_profile(i))
+		used += 1
+	return used
+
 func show_transition(old_offset: float) -> int:
 	var x := 0.0
 	var used := 0
@@ -124,7 +156,8 @@ func show_transition(old_offset: float) -> int:
 			break
 		setup_strip(used, Rect2(x, floor_y - GROUND_LINE, width, TILE_SIZE.y),
 			get_tile(previous_region, from_index), get_tile(current_region, to_index),
-			Vector2(from_x, to_x), TILE_SIZE.x)
+			Vector2(from_x, to_x), TILE_SIZE.x, Color.WHITE, Color.WHITE,
+			Vector2i(detail_profile(from_index), detail_profile(to_index)))
 		used += 1
 		x += width
 	return used
@@ -149,7 +182,7 @@ func show_road_transition(used: int) -> int:
 
 func setup_strip(index: int, rect: Rect2, outgoing: Texture2D, incoming: Texture2D,
 		source_x: Vector2, source_width: float, outgoing_tint: Color = Color.WHITE,
-		incoming_tint: Color = Color.WHITE) -> void:
+		incoming_tint: Color = Color.WHITE, detail: Vector2i = Vector2i.ZERO) -> void:
 	var strip := strips[index]
 	strip.position = rect.position
 	strip.size = rect.size
@@ -164,6 +197,8 @@ func setup_strip(index: int, rect: Rect2, outgoing: Texture2D, incoming: Texture
 	shader_material.set_shader_parameter("screen_span", rect.size.x / view.x)
 	shader_material.set_shader_parameter("outgoing_tint", outgoing_tint)
 	shader_material.set_shader_parameter("incoming_tint", incoming_tint)
+	shader_material.set_shader_parameter("outgoing_detail", detail.x)
+	shader_material.set_shader_parameter("incoming_detail", detail.y)
 	strip.show()
 
 func _draw() -> void:
@@ -176,12 +211,6 @@ func _draw() -> void:
 		draw_texture_rect(SKY, Rect2(i * sky_width - cloud_offset, 0, sky_width, view.y), false)
 	if blend < 1.0:
 		return
-	var first := floori(offset / TILE_SIZE.x)
-	var last := mini(TILE_COUNT, ceili((offset + view.x) / TILE_SIZE.x))
-	for i in range(first, last):
-		var x := i * TILE_SIZE.x - offset
-		draw_texture_rect(get_tile(current_region, i),
-			Rect2(Vector2(x, floor_y - GROUND_LINE), TILE_SIZE), false)
 	var road := GroundArt.texture_for(current_region)
 	var tint := GroundArt.tint_for(current_region)
 	var scroll := fposmod(sky_distance, ROAD_WIDTH)
