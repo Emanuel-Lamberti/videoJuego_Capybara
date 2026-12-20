@@ -1,6 +1,7 @@
 extends Control
 
 const AvatarCustomizer := preload("res://player/avatar_customizer.gd")
+const ProfilePortrait := preload("res://player/profile_portrait.gd")
 
 const AVATAR_CHOICES := {
 	"coat": ["Pelaje", "Marrón", "Chocolate", "Claro", "Negro", "Rojo", "Azul", "Violeta"],
@@ -216,7 +217,7 @@ func joystick_center() -> Vector2:
 	return Vector2(safe_area.position.x + 75.0, safe_area.end.y - 69.0)
 
 func fresh() -> Dictionary:
-	var profile := {"glory": false, "name": ""}
+	var profile := {"glory": false, "name": "", "portrait": {}}
 	for key in AVATAR_CHOICES:
 		profile[key] = 0
 	return profile
@@ -242,6 +243,8 @@ func load_profile() -> void:
 						var saved_name = entry.get(key, "")
 						if saved_name is String and valid_profile_name(saved_name):
 							profile[key] = saved_name
+					elif key == "portrait":
+						profile[key] = ProfilePortrait.restore(entry.get(key), AVATAR_CHOICES)
 					else:
 						var option = entry.get(key, 0)
 						if option is float or option is int:
@@ -260,12 +263,18 @@ func load_profile() -> void:
 	music_muted = data.get("music_muted", false) == true
 	effects_muted = data.get("effects_muted", false) == true
 
-func save_profile() -> void:
+func save_profile() -> bool:
 	if test_mode:
-		return
-	var file := FileAccess.open(SAVE, FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify({"profiles": profiles, "scores": score_history, "selected": selected, "music": music_level, "effects": effects_level, "music_muted": music_muted, "effects_muted": effects_muted}))
+		return true
+	var temporary := SAVE + ".tmp"
+	var file := FileAccess.open(temporary, FileAccess.WRITE)
+	if not file:
+		return false
+	file.store_string(JSON.stringify({"profiles": profiles, "scores": score_history, "selected": selected, "music": music_level, "effects": effects_level, "music_muted": music_muted, "effects_muted": effects_muted}))
+	file.flush()
+	var result := file.get_error()
+	file.close()
+	return result == OK and DirAccess.rename_absolute(temporary, SAVE) == OK
 
 func valid_profile_name(value: String) -> bool:
 	return value.length() <= PROFILE_NAME_LIMIT and profile_name_rule.search(value) != null
@@ -382,7 +391,8 @@ func show_profiles() -> void:
 		avatar_customizer.switch_profile(selected)
 	)
 	avatar_customizer.avatar_saved.connect(func(index: int, costume: Dictionary):
-		profiles[index] = costume
+		for key in AVATAR_CHOICES:
+			profiles[index][key] = costume[key]
 		save_profile()
 	)
 	layout_avatar_customizer()
@@ -462,16 +472,18 @@ func show_account() -> void:
 	clear_panel()
 	button("←", Rect2(18, 24, 56, 46), show_settings)
 	label("Cuenta local", Rect2(240, 22, 320, 60), 30)
-	label("Nombre del perfil", Rect2(210, 120, 380, 38), 22)
+	add_profile_portrait(Rect2(109, 118, 172, 172), profiles[selected].portrait)
+	button("Editar ícono de perfil", Rect2(70, 315, 250, 50), show_portrait_editor)
+	label("Nombre del perfil", Rect2(348, 120, 380, 38), 22)
 	var name_input := LineEdit.new()
 	name_input.name = "ProfileName"
-	name_input.position = Vector2(190, 166)
-	name_input.size = Vector2(420, 52)
+	name_input.position = Vector2(348, 166)
+	name_input.size = Vector2(380, 52)
 	name_input.max_length = PROFILE_NAME_LIMIT
 	name_input.text = AvatarCustomizer.profile_label(profiles[selected], selected)
 	name_input.add_theme_font_size_override("font_size", 22)
 	panel.add_child(name_input)
-	var message := label("Hasta 25 caracteres. Podés usar @, guiones y otros signos.", Rect2(100, 222, 600, 37), 16)
+	var message := label("Hasta 25 caracteres. Podés usar @, - y _.", Rect2(328, 222, 420, 37), 16)
 	var apply_name := func():
 		var value := name_input.text.strip_edges()
 		if not valid_profile_name(value):
@@ -482,20 +494,69 @@ func show_account() -> void:
 		name_input.release_focus()
 		save_profile()
 		message.text = "Nombre guardado."
-	button("Guardar nombre", Rect2(233, 274, 334, 52), apply_name, true)
+	button("Guardar nombre", Rect2(348, 274, 380, 52), apply_name, true)
 	name_input.text_submitted.connect(func(_value: String): apply_name.call())
-	button("Restablecer perfil", Rect2(233, 370, 334, 54), func():
+	button("Restablecer perfil", Rect2(348, 370, 380, 54), func():
 		clear_panel()
 		label("¿Borrar logros y cosméticos de este perfil?", Rect2(0, 180, 800, 60), 19)
 		button("Cancelar", Rect2(233, 272, 155, 50), show_account)
 		button("Restablecer", Rect2(400, 272, 167, 50), func():
 			var name_before: String = profiles[selected].name
+			var portrait_before: Dictionary = profiles[selected].portrait
 			profiles[selected] = fresh()
 			profiles[selected].name = name_before
+			profiles[selected].portrait = portrait_before
 			save_profile()
 			show_account()
 		, true)
 	)
+
+func add_profile_portrait(rect: Rect2, appearance: Dictionary) -> ProfilePortrait:
+	var portrait := ProfilePortrait.new()
+	portrait.position = rect.position
+	portrait.size = rect.size
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.appearance = appearance
+	panel.add_child(portrait)
+	return portrait
+
+func show_portrait_editor() -> void:
+	stage = "settings"
+	clear_panel()
+	button("←", Rect2(18, 24, 56, 46), show_account)
+	label("Ícono de perfil", Rect2(240, 22, 320, 60), 30)
+	var fields := ProfilePortrait.choices(AVATAR_CHOICES)
+	var appearance := ProfilePortrait.restore(profiles[selected].portrait, AVATAR_CHOICES)
+	profiles[selected].portrait = appearance
+	var portrait := add_profile_portrait(Rect2(57, 140, 234, 234), appearance)
+	var status := label("Los cambios se guardan al elegir.", Rect2(28, 388, 292, 44), 16)
+	var index := 0
+	for key in fields:
+		var options: Array = fields[key]
+		var origin := Vector2(332 + (index % 2) * 218, 108 + floori(index / 2.0) * 76)
+		var caption := label(options[0], Rect2(origin, Vector2(196, 25)), 16)
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var picker := OptionButton.new()
+		picker.name = "Portrait_" + key
+		picker.fit_to_longest_item = false
+		picker.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		picker.position = origin + Vector2(0, 27)
+		picker.size = Vector2(196, 43)
+		picker.add_theme_font_size_override("font_size", 17)
+		picker.get_popup().add_theme_font_size_override("font_size", 17)
+		picker.get_popup().add_theme_constant_override("v_separation", 9 if OS.has_feature("android") else 5)
+		for option in options.slice(1):
+			picker.add_item(option)
+		picker.select(int(appearance[key]))
+		picker.item_selected.connect(func(choice: int):
+			appearance[key] = choice
+			var saved := save_profile()
+			play_sound(&"button")
+			portrait.queue_redraw()
+			status.text = "Cambio guardado." if saved else "No se pudo guardar el cambio."
+		)
+		panel.add_child(picker)
+		index += 1
 
 func new_route() -> void:
 	route = range(REGIONS.size())

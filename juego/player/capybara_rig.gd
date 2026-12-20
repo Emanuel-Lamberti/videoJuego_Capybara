@@ -105,17 +105,10 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	var shirt_style: Dictionary = SHIRT_STYLES[shirt - 1] if shirt > 0 else {}
 	var far_sleeve: StringName = shirt_style.get("far_sleeve", &"")
 	var fabric_tint: Color = shirt_style.get("tint", Color.WHITE)
-	var hat := int(outfit.get("hat", 0))
-	var hat_style: StringName = HAT_STYLES[hat - 1] if hat > 0 else &""
-	var hair := int(outfit.get("hair", 0))
-	var hair_style: StringName = HAIR_STYLES[hair - 1] if hair > 0 and hat_style != &"hood" else &""
-	var bow := int(outfit.get("bow", 0))
 	var gloves := int(outfit.get("gloves", 0))
 	# Los guantes reemplazan el calzado de ambas patas delanteras.
 	var front_accessory: StringName = GLOVE_STYLES[gloves - 1] if gloves > 0 else shoes[0]
 	var rear_accessory: StringName = shoes[1]
-	var face := int(outfit.get("face", 0))
-	var eye := Color(EYES[int(outfit.get("eyes", 0)) % EYES.size()])
 	var limbs := Vector4.ZERO # Trasera lejana, delantera lejana, trasera cercana, delantera cercana.
 	var head := 0.0
 	var pitch := 0.0
@@ -182,12 +175,30 @@ func render(canvas: CanvasItem, feet: Vector2, size: float, outfit: Dictionary,
 	if shirt > 0:
 		_draw_shirt(canvas, trunk, trunk.affine_inverse() * front_leg, shirt_style, limbs.z)
 		_piece(canvas, shirt_style.collar, neck, fabric_tint)
+	_draw_head(canvas, neck, outfit, coat, motion == Motion.HIT, head, limbs)
+
+func render_portrait(canvas: CanvasItem, center: Vector2, diameter: float, outfit: Dictionary) -> void:
+	var wide_hair := int(outfit.get("hair", 0)) in [3, 5]
+	var focus := Vector2(96, 36) if wide_hair else Vector2(105, 34)
+	var zoom := diameter / (172.0 if wide_hair else 145.0)
+	var neck := Transform2D(0.0, Vector2.ONE * zoom, 0.0, center - focus * zoom)
+	var coat := Color(COATS[int(outfit.get("coat", 0))])
+	_draw_head(canvas, neck, outfit, coat, false, 0.0, Vector4.ZERO)
+
+func _draw_head(canvas: CanvasItem, neck: Transform2D, outfit: Dictionary, coat: Color,
+		shocked: bool, head: float, limbs: Vector4) -> void:
+	var hat := int(outfit.get("hat", 0))
+	var hat_style: StringName = HAT_STYLES[hat - 1] if hat > 0 else &""
+	var hair := int(outfit.get("hair", 0))
+	var hair_style: StringName = HAIR_STYLES[hair - 1] if hair > 0 and hat_style != &"hood" else &""
+	var bow := int(outfit.get("bow", 0))
+	var face := int(outfit.get("face", 0))
+	var eye := Color(EYES[int(outfit.get("eyes", 0)) % EYES.size()])
 	if hair_style == &"ponytail":
 		var swing := (limbs.y - limbs.w) * 0.24 - head * 1.6
 		_piece(canvas, &"ponytail", _joint_transform(neck, PONYTAIL_PIN, Vector2.ZERO, swing))
 		_piece(canvas, &"ponytail_tie", neck)
 	_piece(canvas, &"head", neck, coat)
-	var shocked := motion == Motion.HIT
 	_piece(canvas, &"blink" if shocked or face == 2 else &"eye", neck, Color.WHITE if shocked or face == 2 else eye)
 	if not shocked and face != 2:
 		_piece(canvas, &"glint", neck)

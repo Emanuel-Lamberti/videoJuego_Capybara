@@ -7,6 +7,7 @@ signal profile_created
 signal avatar_saved(index: int, costume: Dictionary)
 
 const Rig := preload("res://player/capybara_rig.gd")
+const ProfilePortrait := preload("res://player/profile_portrait.gd")
 const CATEGORIES := {
 	"Aspecto": ["coat", "detail", "hair", "face", "eyes"],
 	"Cabeza": ["hat", "bow"],
@@ -96,6 +97,12 @@ func _rebuild() -> void:
 	profile_picker.size = Vector2(164, 44)
 	_style_button(profile_picker, false, 18)
 	add_child(profile_picker)
+	var badge := ProfilePortrait.new()
+	badge.position = profile_picker.position - Vector2(52, 0)
+	badge.size = Vector2(44, 44)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.appearance = profiles[selected].get("portrait", {})
+	add_child(badge)
 	var popup := profile_picker.get_popup()
 	popup.add_theme_font_size_override("font_size", 19)
 	popup.add_theme_constant_override("v_separation", 18 if touch_layout else 10)
