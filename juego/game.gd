@@ -78,6 +78,8 @@ const CONDOR_INTERVAL := Vector2(11.0, 17.0)
 const CONDOR_APPROACH_CLEARANCE := 0.76
 const SPAWN_RETRY := 0.15
 const SAVE := "user://profiles.json"
+const PROFILE_NAME_LIMIT := 25
+const PROFILE_NAME_PATTERN := "^[\\p{L}\\p{M}\\p{N}\\p{P}\\p{S} ]{1,25}\\z"
 
 var stage := "menu"
 var route: Array = []
@@ -115,6 +117,8 @@ var next_pickup := 0.0
 var objects: Array[Dictionary] = []
 var riders: Array[Vector2] = []
 var profiles: Array = []
+var score_history: Array[Dictionary] = []
+var profile_name_rule := RegEx.create_from_string(PROFILE_NAME_PATTERN)
 var selected := 0
 var music_level := 1.0
 var effects_level := 1.0
@@ -212,13 +216,14 @@ func joystick_center() -> Vector2:
 	return Vector2(safe_area.position.x + 75.0, safe_area.end.y - 69.0)
 
 func fresh() -> Dictionary:
-	var profile := {"glory": false}
+	var profile := {"glory": false, "name": ""}
 	for key in AVATAR_CHOICES:
 		profile[key] = 0
 	return profile
 
 func load_profile() -> void:
 	profiles = [fresh()]
+	score_history.clear()
 	if not FileAccess.file_exists(SAVE):
 		return
 	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
@@ -233,11 +238,22 @@ func load_profile() -> void:
 				for key in profile:
 					if key == "glory":
 						profile[key] = entry.get(key, false) == true
+					elif key == "name":
+						var saved_name = entry.get(key, "")
+						if saved_name is String and valid_profile_name(saved_name):
+							profile[key] = saved_name
 					else:
 						var option = entry.get(key, 0)
 						if option is float or option is int:
 							profile[key] = clampi(int(option), 0, AVATAR_CHOICES[key].size() - 2)
 			profiles.append(profile)
+	var scores = data.get("scores", [])
+	if scores is Array:
+		for row in scores:
+			if row is Dictionary and row.get("name") is String:
+				var points = row.get("points", 0)
+				if (points is int or points is float) and points >= 0 and not is_inf(float(points)):
+					score_history.append({"name": row.name.substr(0, PROFILE_NAME_LIMIT), "points": int(points)})
 	selected = clampi(int(data.get("selected", 0)), 0, profiles.size() - 1)
 	music_level = clampf(float(data.get("music", 1.0)), 0.0, 1.0)
 	effects_level = clampf(float(data.get("effects", 1.0)), 0.0, 1.0)
@@ -249,7 +265,10 @@ func save_profile() -> void:
 		return
 	var file := FileAccess.open(SAVE, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"profiles": profiles, "selected": selected, "music": music_level, "effects": effects_level, "music_muted": music_muted, "effects_muted": effects_muted}))
+		file.store_string(JSON.stringify({"profiles": profiles, "scores": score_history, "selected": selected, "music": music_level, "effects": effects_level, "music_muted": music_muted, "effects_muted": effects_muted}))
+
+func valid_profile_name(value: String) -> bool:
+	return value.length() <= PROFILE_NAME_LIMIT and profile_name_rule.search(value) != null
 
 func clear_panel() -> void:
 	for item in panel.get_children():
@@ -443,13 +462,36 @@ func show_account() -> void:
 	clear_panel()
 	button("←", Rect2(18, 24, 56, 46), show_settings)
 	label("Cuenta local", Rect2(240, 22, 320, 60), 30)
-	label("Perfil seleccionado: %d" % (selected + 1), Rect2(0, 176, 800, 50), 22)
-	button("Restablecer perfil", Rect2(233, 264, 334, 54), func():
+	label("Nombre del perfil", Rect2(210, 120, 380, 38), 22)
+	var name_input := LineEdit.new()
+	name_input.name = "ProfileName"
+	name_input.position = Vector2(190, 166)
+	name_input.size = Vector2(420, 52)
+	name_input.max_length = PROFILE_NAME_LIMIT
+	name_input.text = AvatarCustomizer.profile_label(profiles[selected], selected)
+	name_input.add_theme_font_size_override("font_size", 22)
+	panel.add_child(name_input)
+	var message := label("Hasta 25 caracteres. Podés usar @, guiones y otros signos.", Rect2(100, 222, 600, 37), 16)
+	var apply_name := func():
+		var value := name_input.text.strip_edges()
+		if not valid_profile_name(value):
+			message.text = "Ingresá un nombre válido de 1 a 25 caracteres."
+			return
+		profiles[selected].name = value
+		name_input.text = value
+		name_input.release_focus()
+		save_profile()
+		message.text = "Nombre guardado."
+	button("Guardar nombre", Rect2(233, 274, 334, 52), apply_name, true)
+	name_input.text_submitted.connect(func(_value: String): apply_name.call())
+	button("Restablecer perfil", Rect2(233, 370, 334, 54), func():
 		clear_panel()
 		label("¿Borrar logros y cosméticos de este perfil?", Rect2(0, 180, 800, 60), 19)
 		button("Cancelar", Rect2(233, 272, 155, 50), show_account)
 		button("Restablecer", Rect2(400, 272, 167, 50), func():
+			var name_before: String = profiles[selected].name
 			profiles[selected] = fresh()
+			profiles[selected].name = name_before
 			save_profile()
 			show_account()
 		, true)
@@ -537,26 +579,74 @@ func pause_run() -> void:
 	)
 
 func finish() -> void:
-	stage = "end"
-	music.stop()
-	play_sound(&"defeat")
-	clear_panel()
-	label("Partida finalizada", Rect2(0, 103, 800, 65), 40)
-	label("%s puntos" % str(int(score)), Rect2(0, 178, 800, 50), 26)
-	button("Reintentar", Rect2(241, 255, 318, 57), start_run, true)
-	button("Volver al menú", Rect2(241, 327, 318, 55), show_menu)
+	show_results(false)
 
 func complete_run() -> void:
-	stage = "victory"
+	show_results(true)
+
+func show_results(won: bool) -> void:
+	if stage in ["end", "victory"]:
+		return
+	stage = "victory" if won else "end"
 	music.stop()
-	profiles[selected].glory = true
+	if won:
+		profiles[selected].glory = true
+	else:
+		play_sound(&"defeat")
+	var player_name := AvatarCustomizer.profile_label(profiles[selected], selected)
+	score_history.append({"name": player_name, "points": int(score)})
 	save_profile()
 	clear_panel()
-	label("Coronado de Gloria", Rect2(140, 116, 520, 38), 22, INK)
-	label("¡Completaste el juego!", Rect2(140, 161, 520, 58), 38, INK)
-	label("Recorriste las 23 provincias y la Ciudad de Buenos Aires.", Rect2(140, 229, 520, 38), 17, INK)
-	label("%d puntos" % int(score), Rect2(140, 276, 520, 42), 26, INK)
-	button("Volver al menú", Rect2(254, 343, 292, 55), show_menu, true)
+	var title := "¡Completaste el juego!" if won else "Partida finalizada"
+	label(title, Rect2(117, 75, 566, 58), 38, INK)
+	var summary := label("%s  ·  %d puntos" % [player_name, int(score)], Rect2(145, 134, 510, 40), 23, INK)
+	summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if won:
+		label("Coronado de Gloria · 23 provincias y CABA recorridas", Rect2(140, 173, 520, 28), 17, INK)
+	show_score_history()
+	if won:
+		button("Volver al menú", Rect2(254, 420, 292, 52), show_menu, true)
+	else:
+		button("Reintentar", Rect2(145, 420, 247, 52), start_run, true)
+		button("Volver al menú", Rect2(408, 420, 247, 52), show_menu)
+
+func show_score_history() -> void:
+	label("Perfil", Rect2(157, 205, 312, 35), 18, INK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label("Puntos", Rect2(500, 205, 139, 35), 18, INK).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(145, 244)
+	scroll.size = Vector2(510, 159)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	scroll.scroll_deadzone = 10
+	panel.add_child(scroll)
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 4)
+	scroll.add_child(rows)
+	var indices := range(score_history.size())
+	indices.sort_custom(func(a: int, b: int):
+		var lhs: int = score_history[a].points
+		var rhs: int = score_history[b].points
+		return lhs > rhs or (lhs == rhs and a > b)
+	)
+	for index in indices:
+		var entry := score_history[index]
+		var row := HBoxContainer.new()
+		row.custom_minimum_size.y = 34
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rows.add_child(row)
+		for column in [str(entry.name), str(entry.points)]:
+			var cell := Label.new()
+			cell.text = column
+			cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cell.size_flags_stretch_ratio = 3.0 if row.get_child_count() == 0 else 1.0
+			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if row.get_child_count() == 0 else HORIZONTAL_ALIGNMENT_RIGHT
+			cell.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			cell.add_theme_color_override("font_color", INK)
+			cell.add_theme_font_size_override("font_size", 20 if index == score_history.size() - 1 else 18)
+			row.add_child(cell)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -989,8 +1079,8 @@ func _draw() -> void:
 		draw_circle(center + Vector2(clampf(knob.x, -35, 35), 0), 20, Color(PAPER, 0.7))
 	if stage in ["pause", "end", "victory"]:
 		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.76))
-	if stage == "victory":
-		draw_style_box(intro_card, Rect2(panel.position + Vector2(132, 105), Vector2(536, 315)))
+	if stage in ["end", "victory"]:
+		draw_style_box(intro_card, Rect2(panel.position + Vector2(117, 62), Vector2(566, 430)))
 
 func draw_intro() -> void:
 	var top := panel.position + Vector2(142, 140)

@@ -45,6 +45,10 @@ var rig := Rig.new()
 var animation_time := -1.0
 var idle_time := 0.0
 
+static func profile_label(profile: Dictionary, index: int) -> String:
+	var saved_name: String = profile.get("name", "")
+	return saved_name if not saved_name.is_empty() else "Perfil %d" % (index + 1)
+
 func open(saved_profiles: Array, index: int, avatar_choices: Dictionary) -> void:
 	profiles = saved_profiles
 	choices = avatar_choices
@@ -84,7 +88,9 @@ func _rebuild() -> void:
 	_button(self, "‹", Rect2(margin, 8, 48, 44), func(): back_requested.emit(), false, 29)
 	_label(self, "Personalizar", Rect2(margin + 61, 0, left_width - 65, HEADER_HEIGHT), 27)
 	var profile_picker := MenuButton.new()
-	profile_picker.text = "Perfil %d  ▾" % (selected + 1)
+	profile_picker.text = profile_label(profiles[selected], selected) + "  ▾"
+	profile_picker.tooltip_text = profile_label(profiles[selected], selected)
+	profile_picker.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	profile_picker.flat = false
 	profile_picker.position = Vector2(layout_size.x - margin - 164, 8)
 	profile_picker.size = Vector2(164, 44)
@@ -94,7 +100,7 @@ func _rebuild() -> void:
 	popup.add_theme_font_size_override("font_size", 19)
 	popup.add_theme_constant_override("v_separation", 18 if touch_layout else 10)
 	for index in profiles.size():
-		popup.add_radio_check_item("Perfil %d" % (index + 1), index)
+		popup.add_radio_check_item(profile_label(profiles[index], index), index)
 		popup.set_item_checked(index, index == selected)
 	popup.add_separator()
 	popup.add_item("Nuevo perfil", profiles.size())
