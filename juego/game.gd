@@ -51,6 +51,7 @@ const HAZARD_TEXTURES := {
 	&"trash": preload("res://obstacles/trash.svg"),
 }
 const RegionalFauna = preload("res://obstacles/regional_fauna.gd")
+const FaunaMotion = preload("res://obstacles/fauna_motion.gd")
 const StageScenery = preload("res://scenery/stage_scenery.gd")
 const FAUNA_CHANCE := 0.35
 const CapybaraRig = preload("res://player/capybara_rig.gd")
@@ -77,6 +78,7 @@ const JUMP_RELEASE_SPEED := 165.0
 const PICKUP_CLEARANCE := 90.0
 const CONDOR_INTERVAL := Vector2(11.0, 17.0)
 const CONDOR_APPROACH_CLEARANCE := 0.76
+const FAUNA_APPROACH_CLEARANCE := 0.67
 const SPAWN_RETRY := 0.15
 const SAVE := "user://profiles.json"
 const PROFILE_NAME_LIMIT := 25
@@ -144,6 +146,7 @@ var menu_music: AudioStreamPlayer
 var sound_players: Dictionary = {}
 var test_mode := false
 var capybara := CapybaraRig.new()
+var fauna_motion := FaunaMotion.new()
 var scenery := StageScenery.new()
 var dust_puffs: Array[Vector3] = []
 var dust_cooldown := 0.0
@@ -854,12 +857,18 @@ func tick_run(dt: float) -> void:
 			if (type == 0) != (kind == 0):
 				continue
 			var old_x := float(object.x)
-			object.x = old_x - step
+			var object_step := step
+			if object.has("animal"):
+				var closing_speed := run_speed(largest_pack) + RegionalFauna.walk_speed(object.animal)
+				closing_speed += (hero.x - previous_x) / dt
+				object_step += RegionalFauna.advance_animal(object, dt, old_x - hero.x,
+					closing_speed, fauna_clearance(object))
+			object.x = old_x - object_step
 			if object.x < -440.0:
 				objects.remove_at(i)
 				continue
 			if jump_bonus_available and airborne and type in [1, 2, 3] and not object.get("jump_rewarded", false):
-				if is_close_jump(object, step, previous_x):
+				if is_close_jump(object, object_step, previous_x):
 					close_clearance = object
 			if type == 2:
 				if old_x >= previous_x and object.x < hero.x and hero.y > float(object.top) + 4.0:
@@ -875,7 +884,7 @@ func tick_run(dt: float) -> void:
 				pack += 1
 				largest_pack = maxi(largest_pack, pack)
 				play_sound(&"pickup")
-			elif type == 1 and absf(object.x - hero.x) < float(object.get("width", 56.0)) * 0.5 and hero.y > ground_at(object.x) - float(object.get("height", 52.0)):
+			elif type == 1 and ground_hazard_hits_player(object, old_x, previous_x):
 				objects.remove_at(i)
 				impact = true
 			elif type == RegionalFauna.CONDOR_KIND and condor_hits_player(object, old_x, previous_x):
@@ -948,11 +957,37 @@ func is_close_jump(object: Dictionary, scroll_step: float, previous_x: float) ->
 	var edge := span.x if platform else span.y
 	if previous_x > edge + scroll_step or hero.x < edge:
 		return false
-	var obstacle_top := float(object.top) if platform else ground_at(object.x) - float(object.get("height", 52.0))
+	var obstacle_top := float(object.top) if platform else ground_at(object.x) - RegionalFauna.animal_lift(object) - float(object.get("height", 52.0))
 	if object.type == 3:
 		obstacle_top = ground - 2.0
 	var clearance := obstacle_top - hero.y
 	return clearance >= 0.0 and clearance <= CLOSE_JUMP_HEIGHT
+
+func ground_hazard_hits_player(object: Dictionary, old_x: float, previous_x: float) -> bool:
+	var width := float(object.get("width", 56.0)) * 0.5
+	var foot_y := ground_at(object.x)
+	var animal := object.has("animal")
+	if animal:
+		foot_y -= RegionalFauna.animal_lift(object)
+		if RegionalFauna.leap_progress(object) >= 0.0:
+			width *= 0.86
+	var relative := float(object.x) - hero.x
+	var previous := old_x - previous_x
+	return minf(relative, previous) < width and maxf(relative, previous) > -width \
+		and hero.y > foot_y - float(object.get("height", 52.0)) \
+		and (not animal or hero.y - 46.0 < foot_y)
+
+func fauna_clearance(animal: Dictionary) -> float:
+	var distance := INF
+	var animal_edge := spawn_span(animal).x
+	var margin := (run_speed(largest_pack) + MOVE_SPEED) * FAUNA_APPROACH_CLEARANCE
+	for object in objects:
+		if float(object.x) >= float(animal.x):
+			continue
+		var gap := animal_edge - spawn_span(object).y
+		var separation := PICKUP_CLEARANCE if object.type == 0 else margin
+		distance = minf(distance, maxf(0.0, gap - separation))
+	return distance
 
 func condor_hits_player(object: Dictionary, old_x: float, previous_x: float) -> bool:
 	var altitude := RegionalFauna.condor_y(ground, active - float(object.spawn_time))
@@ -991,7 +1026,9 @@ func spawn_hazard() -> bool:
 		return true
 	var fauna: Array = RegionalFauna.BY_PROVINCE.get(REGIONS[province], [])
 	if not fauna.is_empty() and randf() < FAUNA_CHANCE:
-		return try_spawn(RegionalFauna.make_hazard(fauna.pick_random(), x))
+		var species: StringName = fauna.pick_random()
+		var extra_approach := RegionalFauna.walk_speed(species) * 1.35
+		return try_spawn(RegionalFauna.make_hazard(species, x + extra_approach))
 	var choices := GENERAL_HAZARDS.duplicate()
 	if province in RIVER_REGIONS:
 		choices.append_array(RIVER_HAZARDS)
@@ -1013,13 +1050,14 @@ func try_spawn(candidate: Dictionary) -> bool:
 	for object in objects:
 		var pickup_pair: bool = (candidate.type == 0) != (object.type == 0)
 		var condor_pair: bool = candidate.type == RegionalFauna.CONDOR_KIND or object.type == RegionalFauna.CONDOR_KIND
-		if not pickup_pair and not condor_pair:
+		var moving_pair := condor_pair or candidate.has("animal") or object.has("animal")
+		if not pickup_pair and not moving_pair:
 			continue
 		var other := spawn_span(object)
 		var clearance := PICKUP_CLEARANCE
 		if not pickup_pair:
 			var max_speed := speed_for((region_step + 1) * SECTION, MAX_HERD_SPEED_TIER) * (1.0 + MAX_JUMP_SPEED_BONUS)
-			clearance = (max_speed + MOVE_SPEED) * CONDOR_APPROACH_CLEARANCE
+			clearance = (max_speed + MOVE_SPEED) * (CONDOR_APPROACH_CLEARANCE if condor_pair else FAUNA_APPROACH_CLEARANCE)
 		if span.x < other.y + clearance and span.y > other.x - clearance:
 			return false
 	objects.append(candidate)
@@ -1088,12 +1126,11 @@ func _draw() -> void:
 				var height := float(object.get("height", 42.0))
 				var bounds := Rect2(span.x, y - height, span.y - span.x, height)
 				if object.has("animal"):
-					var texture: Texture2D = RegionalFauna.SPECIES[object.animal][0]
-					# El sprite del yacaré ya mira hacia la izquierda.
-					if object.animal != &"yacare":
-						draw_set_transform(Vector2(2.0 * x, 0), 0.0, Vector2(-1, 1))
-					draw_texture_rect(texture, bounds, false)
-					draw_set_transform(Vector2.ZERO)
+					fauna_motion.render(self, object, Vector2(x, y))
+					if RegionalFauna.is_winding_up(object):
+						var alert := Vector2(x, y - height - 13.0)
+						draw_circle(alert, 11.0, Color("f4b657"), true, -1.0, true)
+						draw_string(ThemeDB.fallback_font, alert + Vector2(-4, 6), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, INK)
 				else:
 					draw_texture_rect(HAZARD_TEXTURES[object.get("sprite", &"crate")], bounds, false)
 			2:

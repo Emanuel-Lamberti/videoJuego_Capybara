@@ -10,6 +10,9 @@ const CONDOR_FRAME := Vector2(256, 192)
 const CONDOR_SIZE := Vector2(144, 108)
 const CONDOR_WINGBEATS := [0, 1, 2, 1]
 const CONDOR_ALTITUDE := 125.0
+const POUNCE_WINDUP := 0.34
+const POUNCE_DURATION := 0.92
+const POUNCE_BOOST := 62.0
 
 const BY_PROVINCE := {
 	"Misiones": [&"yaguarete", &"tapir", &"caraya"],
@@ -75,6 +78,10 @@ const SPECIES := {
 }
 
 const PROPORTIONAL_WIDTH_LIMITS := {&"yacare": 136.0, &"puma": 155.0, &"tapir": 125.0}
+const BIPED := [&"nandu", &"choique", &"charata", &"pinguino", &"pinguino_magallanes"]
+const CRAWL := [&"yacare", &"mulita", &"peludo", &"tatu_carreta", &"tuco_tuco"]
+const GLIDE := [&"lobo_marino", &"elefante_marino", &"cisne"]
+const PREDATORS := [&"puma", &"yaguarete"]
 
 static func make_hazard(species: StringName, x: float) -> Dictionary:
 	var entry: Array = SPECIES[species]
@@ -85,7 +92,52 @@ static func make_hazard(species: StringName, x: float) -> Dictionary:
 	var width := minf(height * aspect, width_limit)
 	if PROPORTIONAL_WIDTH_LIMITS.has(species):
 		height = width / aspect
-	return {"type": 1, "x": x, "width": width, "height": height, "animal": species}
+	return {
+		"type": 1, "x": x, "width": width, "height": height, "animal": species,
+		"gait": 0.0, "attack": -1.0, "attack_used": false,
+	}
+
+static func walk_speed(species: StringName) -> float:
+	if species in PREDATORS:
+		return 92.0
+	if species in GLIDE or species in CRAWL:
+		return 36.0
+	return 59.0
+
+static func advance_animal(animal: Dictionary, dt: float, gap: float,
+		closing_speed: float, allowed_distance: float) -> float:
+	var speed := walk_speed(animal.animal)
+	if animal.animal in PREDATORS:
+		var attack := float(animal.get("attack", -1.0))
+		if attack >= 0.0:
+			attack += dt
+			if attack >= POUNCE_WINDUP + POUNCE_DURATION:
+				attack = -1.0
+			animal["attack"] = attack
+		elif not animal.get("attack_used", false) and allowed_distance >= speed * dt:
+			var reaction_distance := float(animal.width) * 0.42 + maxf(120.0, closing_speed) * 0.66
+			if gap > float(animal.width) * 0.48 and gap <= reaction_distance:
+				animal["attack"] = 0.0
+				animal["attack_used"] = true
+		if is_winding_up(animal):
+			speed *= 0.5
+		elif leap_progress(animal) >= 0.0:
+			speed += POUNCE_BOOST
+	var advance := minf(speed * dt, allowed_distance)
+	animal["gait"] = fposmod(float(animal.get("gait", 0.0)) + advance / 23.0, 1.0)
+	return advance
+
+static func is_winding_up(animal: Dictionary) -> bool:
+	var attack := float(animal.get("attack", -1.0))
+	return attack >= 0.0 and attack < POUNCE_WINDUP
+
+static func leap_progress(animal: Dictionary) -> float:
+	var attack := float(animal.get("attack", -1.0))
+	return (attack - POUNCE_WINDUP) / POUNCE_DURATION if attack >= POUNCE_WINDUP else -1.0
+
+static func animal_lift(animal: Dictionary) -> float:
+	var progress := leap_progress(animal)
+	return 144.0 * sin(progress * PI) if progress >= 0.0 else 0.0
 
 static func make_condor(x: float, time: float) -> Dictionary:
 	return {"type": CONDOR_KIND, "x": x, "width": CONDOR_SIZE.x, "spawn_time": time}
