@@ -105,7 +105,7 @@ static func walk_speed(species: StringName) -> float:
 	return 59.0
 
 static func advance_animal(animal: Dictionary, dt: float, gap: float,
-		closing_speed: float, allowed_distance: float) -> float:
+		closing_speed: float, clearance: Vector2) -> float:
 	var speed := walk_speed(animal.animal)
 	if animal.animal in PREDATORS:
 		var attack := float(animal.get("attack", -1.0))
@@ -114,7 +114,7 @@ static func advance_animal(animal: Dictionary, dt: float, gap: float,
 			if attack >= POUNCE_WINDUP + POUNCE_DURATION:
 				attack = -1.0
 			animal["attack"] = attack
-		elif not animal.get("attack_used", false) and allowed_distance >= speed * dt:
+		elif not animal.get("attack_used", false) and clearance.x >= speed * dt:
 			var reaction_distance := float(animal.width) * 0.42 + maxf(120.0, closing_speed) * 0.66
 			if gap > float(animal.width) * 0.48 and gap <= reaction_distance:
 				animal["attack"] = 0.0
@@ -123,8 +123,10 @@ static func advance_animal(animal: Dictionary, dt: float, gap: float,
 			speed *= 0.5
 		elif leap_progress(animal) >= 0.0:
 			speed += POUNCE_BOOST
-	var advance := minf(speed * dt, allowed_distance)
-	animal["gait"] = fposmod(float(animal.get("gait", 0.0)) + advance / 23.0, 1.0)
+	var stride := speed * dt
+	var slow_stride := stride * 0.4
+	var advance := minf(clampf(clearance.x, slow_stride, stride), clearance.y)
+	animal["gait"] = fposmod(float(animal.get("gait", 0.0)) + maxf(advance, slow_stride) / 23.0, 1.0)
 	return advance
 
 static func is_winding_up(animal: Dictionary) -> bool:

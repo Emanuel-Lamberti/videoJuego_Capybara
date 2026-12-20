@@ -862,7 +862,7 @@ func tick_run(dt: float) -> void:
 				var closing_speed := run_speed(largest_pack) + RegionalFauna.walk_speed(object.animal)
 				closing_speed += (hero.x - previous_x) / dt
 				object_step += RegionalFauna.advance_animal(object, dt, old_x - hero.x,
-					closing_speed, fauna_clearance(object))
+					closing_speed, fauna_clearance(object, step))
 			object.x = old_x - object_step
 			if object.x < -440.0:
 				objects.remove_at(i)
@@ -977,8 +977,8 @@ func ground_hazard_hits_player(object: Dictionary, old_x: float, previous_x: flo
 		and hero.y > foot_y - float(object.get("height", 52.0)) \
 		and (not animal or hero.y - 46.0 < foot_y)
 
-func fauna_clearance(animal: Dictionary) -> float:
-	var distance := INF
+func fauna_clearance(animal: Dictionary, scroll_step: float) -> Vector2:
+	var clearance := Vector2(INF, INF)
 	var animal_edge := spawn_span(animal).x
 	var margin := (run_speed(largest_pack) + MOVE_SPEED) * FAUNA_APPROACH_CLEARANCE
 	for object in objects:
@@ -986,8 +986,10 @@ func fauna_clearance(animal: Dictionary) -> float:
 			continue
 		var gap := animal_edge - spawn_span(object).y
 		var separation := PICKUP_CLEARANCE if object.type == 0 else margin
-		distance = minf(distance, maxf(0.0, gap - separation))
-	return distance
+		clearance.x = minf(clearance.x, maxf(0.0, gap - separation))
+		# An object processed earlier may already have moved by the shared scroll.
+		clearance.y = minf(clearance.y, maxf(0.0, gap - scroll_step))
+	return clearance
 
 func condor_hits_player(object: Dictionary, old_x: float, previous_x: float) -> bool:
 	var altitude := RegionalFauna.condor_y(ground, active - float(object.spawn_time))
