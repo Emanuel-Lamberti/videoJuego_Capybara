@@ -11,31 +11,20 @@ uniform float screen_x;
 uniform float screen_span;
 uniform vec4 outgoing_tint : source_color = vec4(1.0);
 uniform vec4 incoming_tint : source_color = vec4(1.0);
-// 0: camino, 1: tramo original, 2/3: extremo del tramo redibujado.
-uniform int outgoing_detail = 0;
-uniform int incoming_detail = 0;
+uniform bool sharpen_landscape = false;
 
-vec4 panorama_sample(sampler2D art, vec2 uv, int detail) {
-	if (detail != 0 && uv.y > 765.0 / 864.0) {
+vec4 panorama_sample(sampler2D art, vec2 uv) {
+	if (sharpen_landscape && uv.y > 765.0 / 864.0) {
 		return vec4(0.0);
 	}
 	vec4 base = texture(art, uv);
-	if (detail == 0 || base.a < 0.7) {
-		return base;
-	}
-	float strength = 1.65;
-	if (detail == 2) {
-		strength *= 1.0 - smoothstep(0.0, 0.16, uv.x);
-	} else if (detail == 3) {
-		strength *= smoothstep(0.84, 1.0, uv.x);
-	}
-	if (strength < 0.01) {
+	if (!sharpen_landscape || base.a < 0.7) {
 		return base;
 	}
 
 	// Preserve transparent silhouettes and avoid sampling past tile boundaries.
 	vec2 pixel = 1.0 / vec2(textureSize(art, 0));
-	vec2 radius = pixel * 3.0;
+	vec2 radius = pixel * 3.8;
 	vec4 left = texture(art, uv - vec2(radius.x, 0.0));
 	vec4 right = texture(art, uv + vec2(radius.x, 0.0));
 	vec4 above = texture(art, uv - vec2(0.0, radius.y));
@@ -43,8 +32,10 @@ vec4 panorama_sample(sampler2D art, vec2 uv, int detail) {
 	vec3 blur = (mix(base.rgb, left.rgb, left.a) + mix(base.rgb, right.rgb, right.a)
 		+ mix(base.rgb, above.rgb, above.a) + mix(base.rgb, below.rgb, below.a)) * 0.25;
 	float edge = dot(base.rgb - blur, vec3(0.2126, 0.7152, 0.0722));
-	// A bounded luminance adjustment keeps the palette and controls halos.
-	base.rgb = clamp(base.rgb + vec3(clamp(edge * strength, -0.14, 0.14)), 0.0, 1.0);
+	// Strengthen soft contours throughout the panorama with less gain on crisp edges.
+	float magnitude = max(0.0, abs(edge) - 0.002);
+	float detail = 3.4 * magnitude / (1.0 + magnitude * 14.0);
+	base.rgb = clamp(base.rgb + vec3(sign(edge) * min(detail, 0.14)), 0.0, 1.0);
 	return base;
 }
 
@@ -54,10 +45,10 @@ void fragment() {
 	vec4 from = vec4(0.0);
 	vec4 to = vec4(0.0);
 	if (reveal < 1.0) {
-		from = panorama_sample(outgoing, vec2(outgoing_x + UV.x * span, UV.y), outgoing_detail) * outgoing_tint;
+		from = panorama_sample(outgoing, vec2(outgoing_x + UV.x * span, UV.y)) * outgoing_tint;
 	}
 	if (reveal > 0.0) {
-		to = panorama_sample(incoming, vec2(incoming_x + UV.x * span, UV.y), incoming_detail) * incoming_tint;
+		to = panorama_sample(incoming, vec2(incoming_x + UV.x * span, UV.y)) * incoming_tint;
 	}
 	COLOR = mix(vec4(from.rgb * from.a, from.a), vec4(to.rgb * to.a, to.a), reveal);
 }

@@ -122,12 +122,6 @@ func get_tile(region: int, index: int) -> Texture2D:
 		tiles[key] = load(tile_path(region, index))
 	return tiles[key]
 
-static func detail_profile(tile: int) -> int:
-	match tile:
-		3: return 2
-		4: return 3
-		_: return 1
-
 func show_panorama() -> int:
 	var first := floori(offset / TILE_SIZE.x)
 	var last := mini(TILE_COUNT, ceili((offset + view.x) / TILE_SIZE.x))
@@ -139,7 +133,7 @@ func show_panorama() -> int:
 		var texture := get_tile(current_region, i)
 		setup_strip(used, Rect2(start, floor_y - GROUND_LINE, width, TILE_SIZE.y),
 			texture, texture, Vector2.ONE * (start - x), TILE_SIZE.x,
-			Color.WHITE, Color.WHITE, Vector2i.ONE * detail_profile(i))
+			Color.WHITE, Color.WHITE, true)
 		used += 1
 	return used
 
@@ -156,8 +150,7 @@ func show_transition(old_offset: float) -> int:
 			break
 		setup_strip(used, Rect2(x, floor_y - GROUND_LINE, width, TILE_SIZE.y),
 			get_tile(previous_region, from_index), get_tile(current_region, to_index),
-			Vector2(from_x, to_x), TILE_SIZE.x, Color.WHITE, Color.WHITE,
-			Vector2i(detail_profile(from_index), detail_profile(to_index)))
+			Vector2(from_x, to_x), TILE_SIZE.x, Color.WHITE, Color.WHITE, true)
 		used += 1
 		x += width
 	return used
@@ -182,7 +175,7 @@ func show_road_transition(used: int) -> int:
 
 func setup_strip(index: int, rect: Rect2, outgoing: Texture2D, incoming: Texture2D,
 		source_x: Vector2, source_width: float, outgoing_tint: Color = Color.WHITE,
-		incoming_tint: Color = Color.WHITE, detail: Vector2i = Vector2i.ZERO) -> void:
+		incoming_tint: Color = Color.WHITE, sharpen_landscape: bool = false) -> void:
 	var strip := strips[index]
 	strip.position = rect.position
 	strip.size = rect.size
@@ -197,8 +190,7 @@ func setup_strip(index: int, rect: Rect2, outgoing: Texture2D, incoming: Texture
 	shader_material.set_shader_parameter("screen_span", rect.size.x / view.x)
 	shader_material.set_shader_parameter("outgoing_tint", outgoing_tint)
 	shader_material.set_shader_parameter("incoming_tint", incoming_tint)
-	shader_material.set_shader_parameter("outgoing_detail", detail.x)
-	shader_material.set_shader_parameter("incoming_detail", detail.y)
+	shader_material.set_shader_parameter("sharpen_landscape", sharpen_landscape)
 	strip.show()
 
 func _draw() -> void:

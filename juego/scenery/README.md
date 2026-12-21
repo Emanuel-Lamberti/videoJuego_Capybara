@@ -6,7 +6,7 @@ Cada carpeta de `panoramas/` contiene ocho PNG consecutivos de 1.024 × 864 px r
 
 La vegetación, la orilla y el relieve se dibujan de punta a punta con los elementos de las láminas como referencia. Los ocho archivos se recortan después de montar la ilustración entera, para que Godot cargue texturas pequeñas sin repetir el terreno.
 
-El renderizado refuerza el contraste local de los bordes en los tramos originales. La intensidad baja de forma gradual al entrar en los dos tramos centrales redibujados y se conserva durante las transiciones entre provincias.
+El renderizado refuerza el contraste local en los ocho tramos de cada panorama. La intensidad depende del contraste de cada borde y se conserva durante las transiciones entre provincias.
 
 El paisaje avanza según la distancia recorrida en cada provincia, con un ritmo más pausado al comienzo y cerca del final. Al inicio del siguiente tramo, los dos panoramas siguen corriendo y el nuevo aparece desde la derecha con un borde difuminado. El cielo y el camino siguen su desplazamiento. En Santa Fe, el Monumento a la Bandera se aproxima al centro de la vista a mitad del tramo y el muelle queda más adelante.
 
