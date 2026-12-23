@@ -134,6 +134,14 @@ var effects_muted := false
 var panel: Control
 var avatar_customizer: AvatarCustomizer
 var hud: Label
+var pup_hud: Label
+var pup_counter_plate: NinePatchRect
+const HUD_FONT := preload("res://ui/hud/NotoSerif-Bold.ttf")
+const SCORE_PLAQUE := preload("res://ui/hud/score-plaque.png")
+const PUP_COUNTER := preload("res://ui/hud/pup-counter.png")
+const PUP_COUNTER_WIDTH := 98.0
+const PUP_NUMBER_WIDTH := 29.0
+const PUP_NUMBER_SIZE := 26
 var pause_button: Button
 var intro_skip: Button
 var intro_step := 0
@@ -624,13 +632,74 @@ func start_run() -> void:
 
 func build_hud() -> void:
 	clear_panel()
-	hud = label("", Rect2(0, 0, 348, 54), 22)
+	var background := TextureRect.new()
+	background.texture = SCORE_PLAQUE
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.size = Vector2(202, 65)
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(background)
+	hud = add_hud_number(background, Rect2(35, 0, 132, 62), 35)
+	var pup_counter := Control.new()
+	pup_counter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(pup_counter)
+	pup_counter_plate = NinePatchRect.new()
+	pup_counter_plate.texture = PUP_COUNTER
+	# Stretch the burgundy center while keeping the icon and fileteado border intact.
+	pup_counter_plate.patch_margin_left = 140
+	pup_counter_plate.patch_margin_right = 36
+	pup_counter_plate.scale = Vector2(PUP_COUNTER_WIDTH, 55) / PUP_COUNTER.get_size()
+	pup_counter_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pup_counter.add_child(pup_counter_plate)
+	pup_hud = add_hud_number(pup_counter, Rect2(55, 0, PUP_NUMBER_WIDTH, 54), PUP_NUMBER_SIZE)
 	pause_button = button("Ⅱ", Rect2(0, 0, 52, 46), pause_run)
 	position_hud()
+	update_hud_numbers()
+
+func add_hud_number(background: Control, area: Rect2, font_size: int) -> Label:
+	var number := Label.new()
+	number.position = area.position
+	number.size = area.size
+	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	number.text_overrun_behavior = TextServer.OVERRUN_TRIM_CHAR
+	number.add_theme_font_override("font", HUD_FONT)
+	number.add_theme_font_size_override("font_size", font_size)
+	number.add_theme_color_override("font_color", Color.WHITE)
+	number.add_theme_color_override("font_shadow_color", Color("350a0a"))
+	number.add_theme_constant_override("shadow_offset_x", 0)
+	number.add_theme_constant_override("shadow_offset_y", 2)
+	background.add_child(number)
+	return number
 
 func position_hud() -> void:
-	hud.position = Vector2(safe_area.get_center().x - hud.size.x * 0.5, safe_area.position.y + 15.0) - panel.position
+	var score_plaque := hud.get_parent() as TextureRect
+	var pup_counter := pup_hud.get_parent() as Control
+	score_plaque.position = Vector2(safe_area.get_center().x - score_plaque.size.x * 0.5,
+		safe_area.position.y + 14.0) - panel.position
+	pup_counter.position = safe_area.position + Vector2(20, 17) - panel.position
 	pause_button.position = Vector2(safe_area.end.x - pause_button.size.x - 18.0, safe_area.position.y + 18.0) - panel.position
+
+func update_hud_numbers() -> void:
+	var points := str(int(score))
+	for split in range(points.length() - 3, 0, -3):
+		points = points.insert(split, ".")
+	set_hud_number(hud, points, 35)
+	var pups := str(pack)
+	if pup_hud.text != pups:
+		var digit_width := ceilf(HUD_FONT.get_string_size("0", HORIZONTAL_ALIGNMENT_LEFT, -1.0, PUP_NUMBER_SIZE).x)
+		var extra_width := (pups.length() - 1) * digit_width
+		pup_hud.size.x = PUP_NUMBER_WIDTH + extra_width
+		pup_counter_plate.size = Vector2((PUP_COUNTER_WIDTH + extra_width) / pup_counter_plate.scale.x,
+			PUP_COUNTER.get_height())
+		pup_hud.text = pups
+
+func set_hud_number(number: Label, value: String, max_size: int) -> void:
+	if number.text == value:
+		return
+	var width := HUD_FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1.0, max_size).x
+	var font_size := floori(max_size * minf(1.0, number.size.x / maxf(1.0, width)))
+	number.add_theme_font_size_override("font_size", maxi(1, font_size))
+	number.text = value
 
 func pause_run() -> void:
 	if stage != "run" and stage != "entry":
@@ -962,7 +1031,7 @@ func tick_run(dt: float) -> void:
 		riders.pop_back()
 	update_route_progress(step)
 	if stage == "run":
-		hud.text = "%d  ·  ×%.1f  ·  %d/%d  ·  Crías %d" % [int(score), 1.0 + pack * 0.1, region_step + 1, route.size(), pack]
+		update_hud_numbers()
 
 func run_speed(companions: int, provinces_ahead: int = 0) -> float:
 	return speed_for((region_step + provinces_ahead) * SECTION, companions) * (1.0 + jump_speed_bonus)
