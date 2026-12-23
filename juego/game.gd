@@ -903,7 +903,9 @@ func tick_run(dt: float) -> void:
 	var held := jump_held()
 	var jumped := false
 	if recoil <= 0.0:
-		hero.x = clampf(hero.x + direction() * dt * MOVE_SPEED, 25.0, play_area.x * 2.0 / 3.0)
+		var lateral := direction()
+		var movement_step := step if lateral < 0.0 else MOVE_SPEED * dt
+		hero.x = clampf(hero.x + lateral * movement_step, 25.0, play_area.x * 2.0 / 3.0)
 		if (held or jump_pressed) and not was_jump and not airborne:
 			airborne = true
 			vertical = -sqrt(2.0 * JUMP_GRAVITY * maxf(0.0, hero.y - jump_apex))
