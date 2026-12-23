@@ -653,6 +653,7 @@ func build_hud() -> void:
 
 func add_hud_number(background: Control, area: Rect2, font_size: int) -> Label:
 	var number := Label.new()
+	number.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	number.position = area.position
 	number.size = area.size
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
