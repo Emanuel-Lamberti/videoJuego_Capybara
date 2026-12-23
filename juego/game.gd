@@ -828,16 +828,15 @@ func tick_run(dt: float) -> void:
 	invulnerable = maxf(0.0, invulnerable - dt)
 	sign_time = maxf(0.0, sign_time - dt)
 	var previous_x := hero.x
+	var previous_y := hero.y
 	tick_hit(dt)
 	landing_time = minf(CapybaraRig.LAND_TIME, landing_time + dt)
-	var ground_y := ground_at(hero.x)
 	var held := jump_held()
 	var jumped := false
 	if recoil <= 0.0:
 		hero.x = clampf(hero.x + direction() * dt * MOVE_SPEED, 25.0, play_area.x * 2.0 / 3.0)
 		if (held or jump_pressed) and not was_jump and not airborne:
 			airborne = true
-			hero.y = ground_y
 			vertical = -sqrt(2.0 * JUMP_GRAVITY * maxf(0.0, hero.y - jump_apex))
 			jumped = true
 			jump_bonus_available = true
@@ -862,6 +861,7 @@ func tick_run(dt: float) -> void:
 		next_pickup = active + (randf_range(5.0, 8.0) if spawned else SPAWN_RETRY)
 	var impact := false
 	var step_impact := false
+	var floor_y := ground
 	var close_clearance: Dictionary = {}
 	for kind in [0, 1]:
 		for i in range(objects.size() - 1, -1, -1):
@@ -884,7 +884,24 @@ func tick_run(dt: float) -> void:
 				if is_close_jump(object, object_step, previous_x):
 					close_clearance = object
 			if type == 2:
-				if old_x >= previous_x and object.x < hero.x and hero.y > float(object.top) + 4.0:
+				var top := float(object.top)
+				var width := float(object.width)
+				var before := previous_x - old_x
+				var after := hero.x - float(object.x)
+				if after >= 0.0 and after <= width and previous_y <= top and hero.y >= top:
+					# Test the top at the instant the feet reach it, while the mound scrolls.
+					var at_top := after
+					if hero.y > previous_y:
+						at_top = lerpf(before, after, (top - previous_y) / (hero.y - previous_y))
+					if at_top >= 0.0 and at_top <= width:
+						floor_y = minf(floor_y, top)
+				var entering_left := before < 0.0 and after >= 0.0
+				var entering_right := before > width and after <= width
+				if entering_left or entering_right:
+					var edge := 0.0 if entering_left else width
+					var at_edge := (edge - before) / (after - before)
+					if lerpf(previous_y, hero.y, at_edge) <= top + 4.0:
+						continue
 					impact = true
 					step_impact = true
 			elif type == 3:
@@ -925,7 +942,6 @@ func tick_run(dt: float) -> void:
 			return
 		pack = 0
 		invulnerable = 2.0 + recoil
-	var floor_y := ground_at(hero.x)
 	if not airborne and hero.y < floor_y:
 		# Keep the current height when the platform scrolls out from under the player.
 		airborne = true
@@ -1339,6 +1355,7 @@ func smoke() -> void:
 	was_jump = false
 	var step_top := ground - 104.0
 	objects.append({"x": -50.0, "type": 2, "width": 600.0, "top": step_top, "region": province})
+	hero.y = step_top
 	var highest_from_step := step_top
 	jump_touch = 0
 	for frame in 75:
@@ -1361,7 +1378,27 @@ func smoke() -> void:
 	assert(fall_frames >= 20 and fall_frames <= 32)
 	assert(not airborne and is_equal_approx(hero.y, ground) and is_zero_approx(landing_time))
 	objects.clear()
+	# The leading edge can pass under the feet in the same frame as landing.
+	objects.append({"x": hero.x + 0.5, "type": 2, "width": 90.0, "top": step_top})
+	hero.y = step_top - 2.0
+	airborne = true
+	vertical = 540.0
+	tick_run(1.0 / 60.0)
+	assert(stage == "run" and not airborne and is_zero_approx(recoil))
+	assert(is_equal_approx(hero.y, step_top))
+	tick_run(1.0 / 60.0)
+	assert(not airborne and is_equal_approx(hero.y, step_top))
+	objects.clear()
+	# Hitting the face from below must not snap the player onto the top.
+	objects.append({"x": hero.x + 0.5, "type": 2, "width": 90.0, "top": step_top})
 	hero.y = ground
+	pack = 1
+	tick_run(1.0 / 60.0)
+	assert(stage == "run" and recoil > 0.0 and is_equal_approx(hero.y, ground))
+	objects.clear()
+	recoil = 0.0
+	step_recoil = false
+	invulnerable = 0.0
 	assert(try_spawn({"x": 450.0, "type": 2, "width": 150.0, "top": 550.0}))
 	assert(not try_spawn({"x": 690.0, "type": 0}))
 	assert(try_spawn({"x": 740.0, "type": 0}))
