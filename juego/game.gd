@@ -59,10 +59,10 @@ const INK := Color("282922")
 const PAPER := Color("fff2cb")
 const BASE_SPEED := 200.0
 const MOVE_SPEED := 240.0
-const MAX_VISIBLE_PUPS := 5
+const PUP_ROWS := 3
+const PUPS_PER_ROW := 5
 const PUP_GAP := 26.0
 const PUP_TAIL_OFFSET := 55.0
-const PUP_FRAME_DELAY := 4
 const SECTION := 75.0
 const PROVINCE_DISTANCE := 15000.0
 const JUMP_POINTS := 100
@@ -122,7 +122,6 @@ var spawn_at := 0.0
 var next_condor := 0.0
 var next_pickup := 0.0
 var objects: Array[Dictionary] = []
-var riders: Array[Vector2] = []
 var profiles: Array = []
 var score_history: Array[Dictionary] = []
 var profile_name_rule := RegEx.create_from_string(PROFILE_NAME_PATTERN)
@@ -220,8 +219,6 @@ func update_layout() -> void:
 	for object in objects:
 		if object.type == 2:
 			object.top += shift
-	for i in riders.size():
-		riders[i].y += shift
 	if is_instance_valid(hud) and is_instance_valid(pause_button):
 		position_hud()
 	if stage == "intro":
@@ -615,7 +612,6 @@ func start_run() -> void:
 	jump_pressed = false
 	hero = Vector2(30, ground)
 	objects.clear()
-	riders.clear()
 	dust_puffs.clear()
 	dust_cooldown = 0.0
 	new_route()
@@ -1026,9 +1022,6 @@ func tick_run(dt: float) -> void:
 		airborne = false
 		vertical = 0.0
 		jump_bonus_available = false
-	riders.push_front(hero)
-	if riders.size() > MAX_VISIBLE_PUPS * PUP_FRAME_DELAY:
-		riders.pop_back()
 	update_route_progress(step)
 	if stage == "run":
 		update_hud_numbers()
@@ -1249,11 +1242,13 @@ func _draw() -> void:
 				var bounds := Rect2(center - RegionalFauna.CONDOR_SIZE * 0.5, RegionalFauna.CONDOR_SIZE)
 				fauna_motion.render_condor(self, bounds, flight_time)
 	draw_dust()
-	for i in mini(pack, MAX_VISIBLE_PUPS):
-		var x := hero.x - PUP_TAIL_OFFSET - i * PUP_GAP
-		var past := hero if riders.is_empty() else riders[mini((i + 1) * PUP_FRAME_DELAY - 1, riders.size() - 1)]
-		var feet := Vector2(x, minf(past.y, ground_at(x)))
-		capybara.render(self, feet, 0.33, {"coat": i % 3}, CapybaraRig.Motion.RUN, active - i * 0.045)
+	for row in range(PUP_ROWS - 1, -1, -1):
+		var count := clampi(pack - row * PUPS_PER_ROW, 0, PUPS_PER_ROW)
+		for i in count:
+			var x := hero.x - PUP_TAIL_OFFSET - i * PUP_GAP - row * 10.0
+			var feet := Vector2(x, ground_at(x))
+			capybara.render(self, feet, 0.33 + row * 0.055, {"coat": (i + row) % 3},
+				CapybaraRig.Motion.RUN, active - i * 0.045 - row * 0.02)
 	if recoil > 0.0 or invulnerable <= 0.0 or int(active * 12.0) % 2 == 0:
 		var motion := CapybaraRig.Motion.RUN
 		var gait_time := (travel + intro * BASE_SPEED) / BASE_SPEED
