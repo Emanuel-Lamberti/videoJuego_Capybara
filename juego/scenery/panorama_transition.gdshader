@@ -15,6 +15,7 @@ uniform bool sharpen_landscape = false;
 
 const float GROUND_UV = 765.0 / 864.0;
 const float BLUR_HEIGHT_UV = 256.0 / 864.0;
+const vec3 ATMOSPHERE_TINT = vec3(0.60, 0.76, 0.89);
 
 vec4 panorama_sample(sampler2D art, vec2 uv) {
 	if (sharpen_landscape && uv.y > GROUND_UV) {
@@ -51,6 +52,7 @@ vec4 panorama_sample(sampler2D art, vec2 uv) {
 	float detail = 3.4 * magnitude / (1.0 + magnitude * 14.0);
 	base.rgb = clamp(base.rgb + vec3(sign(edge) * min(detail, 0.14) * (1.0 - lane)), 0.0, 1.0);
 	base.rgb = mix(base.rgb, blur, lane * 0.72);
+	base.rgb = mix(base.rgb, ATMOSPHERE_TINT, lane * 0.24);
 	return base;
 }
 
