@@ -13,8 +13,11 @@ uniform vec4 outgoing_tint : source_color = vec4(1.0);
 uniform vec4 incoming_tint : source_color = vec4(1.0);
 uniform bool sharpen_landscape = false;
 
+const float GROUND_UV = 765.0 / 864.0;
+const float BLUR_HEIGHT_UV = 256.0 / 864.0;
+
 vec4 panorama_sample(sampler2D art, vec2 uv) {
-	if (sharpen_landscape && uv.y > 765.0 / 864.0) {
+	if (sharpen_landscape && uv.y > GROUND_UV) {
 		return vec4(0.0);
 	}
 	vec4 base = texture(art, uv);
@@ -22,20 +25,32 @@ vec4 panorama_sample(sampler2D art, vec2 uv) {
 		return base;
 	}
 
-	// Preserve transparent silhouettes and avoid sampling past tile boundaries.
 	vec2 pixel = 1.0 / vec2(textureSize(art, 0));
-	vec2 radius = pixel * 3.8;
-	vec4 left = texture(art, uv - vec2(radius.x, 0.0));
-	vec4 right = texture(art, uv + vec2(radius.x, 0.0));
+	float lane = smoothstep(GROUND_UV - BLUR_HEIGHT_UV, GROUND_UV - BLUR_HEIGHT_UV * 0.35, uv.y);
+	vec2 radius = pixel * mix(3.8, 9.0, lane);
+	// Turn the horizontal samples inward vertically at tile cuts.
+	float side = smoothstep(0.0, radius.x, min(uv.x, 1.0 - uv.x));
+	vec2 across = vec2(radius.x * side, radius.y * 0.5 * (1.0 - side));
+	vec4 left = texture(art, uv - across);
+	vec4 right = texture(art, vec2(uv.x + across.x, min(uv.y + across.y, GROUND_UV)));
 	vec4 above = texture(art, uv - vec2(0.0, radius.y));
-	vec4 below = texture(art, uv + vec2(0.0, radius.y));
+	vec4 below = texture(art, vec2(uv.x, min(uv.y + radius.y, GROUND_UV)));
 	vec3 blur = (mix(base.rgb, left.rgb, left.a) + mix(base.rgb, right.rgb, right.a)
 		+ mix(base.rgb, above.rgb, above.a) + mix(base.rgb, below.rgb, below.a)) * 0.25;
+	if (lane > 0.0) {
+		vec2 inner = radius * 0.45;
+		inner.x *= side;
+		vec4 near_left = texture(art, uv + vec2(-inner.x, inner.y));
+		vec4 near_right = texture(art, uv + vec2(inner.x, -inner.y));
+		blur = mix(blur, (mix(base.rgb, near_left.rgb, near_left.a)
+			+ mix(base.rgb, near_right.rgb, near_right.a)) * 0.5, 0.45 * lane);
+	}
 	float edge = dot(base.rgb - blur, vec3(0.2126, 0.7152, 0.0722));
 	// Strengthen soft contours throughout the panorama with less gain on crisp edges.
 	float magnitude = max(0.0, abs(edge) - 0.002);
 	float detail = 3.4 * magnitude / (1.0 + magnitude * 14.0);
-	base.rgb = clamp(base.rgb + vec3(sign(edge) * min(detail, 0.14)), 0.0, 1.0);
+	base.rgb = clamp(base.rgb + vec3(sign(edge) * min(detail, 0.14) * (1.0 - lane)), 0.0, 1.0);
+	base.rgb = mix(base.rgb, blur, lane * 0.72);
 	return base;
 }
 
