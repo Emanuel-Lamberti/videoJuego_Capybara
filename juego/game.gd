@@ -59,6 +59,10 @@ const INK := Color("282922")
 const PAPER := Color("fff2cb")
 const BASE_SPEED := 200.0
 const MOVE_SPEED := 240.0
+const MAX_VISIBLE_PUPS := 5
+const PUP_GAP := 26.0
+const PUP_TAIL_OFFSET := 55.0
+const PUP_FRAME_DELAY := 4
 const SECTION := 75.0
 const PROVINCE_DISTANCE := 15000.0
 const JUMP_POINTS := 100
@@ -954,11 +958,11 @@ func tick_run(dt: float) -> void:
 		vertical = 0.0
 		jump_bonus_available = false
 	riders.push_front(hero)
-	if riders.size() > 25:
+	if riders.size() > MAX_VISIBLE_PUPS * PUP_FRAME_DELAY:
 		riders.pop_back()
 	update_route_progress(step)
 	if stage == "run":
-		hud.text = "%d  ·  ×%.1f  ·  %d/%d" % [int(score), 1.0 + pack * 0.1, region_step + 1, route.size()]
+		hud.text = "%d  ·  ×%.1f  ·  %d/%d  ·  Crías %d" % [int(score), 1.0 + pack * 0.1, region_step + 1, route.size(), pack]
 
 func run_speed(companions: int, provinces_ahead: int = 0) -> float:
 	return speed_for((region_step + provinces_ahead) * SECTION, companions) * (1.0 + jump_speed_bonus)
@@ -1176,12 +1180,11 @@ func _draw() -> void:
 				var bounds := Rect2(center - RegionalFauna.CONDOR_SIZE * 0.5, RegionalFauna.CONDOR_SIZE)
 				fauna_motion.render_condor(self, bounds, flight_time)
 	draw_dust()
-	for i in mini(pack, 20):
-		if riders.is_empty():
-			break
-		var past := riders[mini(i, riders.size() - 1)]
-		var offset := Vector2((i % 5 - 2) * 7.0, -float(i / 5) * 6.0)
-		draw_capy(Vector2(hero.x, past.y) + offset, 0.40 + (i % 3) * 0.04, {"coat": i % 3}, active - i * 0.023)
+	for i in mini(pack, MAX_VISIBLE_PUPS):
+		var x := hero.x - PUP_TAIL_OFFSET - i * PUP_GAP
+		var past := hero if riders.is_empty() else riders[mini((i + 1) * PUP_FRAME_DELAY - 1, riders.size() - 1)]
+		var feet := Vector2(x, minf(past.y, ground_at(x)))
+		capybara.render(self, feet, 0.33, {"coat": i % 3}, CapybaraRig.Motion.RUN, active - i * 0.045)
 	if recoil > 0.0 or invulnerable <= 0.0 or int(active * 12.0) % 2 == 0:
 		var motion := CapybaraRig.Motion.RUN
 		var gait_time := (travel + intro * BASE_SPEED) / BASE_SPEED
