@@ -220,7 +220,7 @@ func joystick_center() -> Vector2:
 	return Vector2(safe_area.position.x + 75.0, safe_area.end.y - 69.0)
 
 func fresh() -> Dictionary:
-	var profile := {"glory": false, "name": "", "portrait": {}}
+	var profile := {"glory": false, "tutorial_seen": false, "name": "", "portrait": {}}
 	for key in AVATAR_CHOICES:
 		profile[key] = 0
 	return profile
@@ -240,7 +240,7 @@ func load_profile() -> void:
 			var profile := fresh()
 			if entry is Dictionary:
 				for key in profile:
-					if key == "glory":
+					if key in ["glory", "tutorial_seen"]:
 						profile[key] = entry.get(key, false) == true
 					elif key == "name":
 						var saved_name = entry.get(key, "")
@@ -332,10 +332,16 @@ func show_menu() -> void:
 	clear_panel()
 	label("CapybaRUN", Rect2(12, 70, 425, 90), 64)
 	label("Argentina de punta a punta", Rect2(12, 156, 425, 40), 21)
-	button("Jugar", Rect2(77, 225, 295, 58), show_intro, true)
+	button("Jugar", Rect2(77, 225, 295, 58), play_from_menu, true)
 	button("Perfil", Rect2(77, 295, 295, 53), show_profiles)
 	button("Configuración", Rect2(77, 360, 295, 53), show_settings)
 	label("←  →  /  A  D     ·     ESPACIO para saltar" if not OS.has_feature("android") else "Joystick para moverte  ·  tocá para saltar", Rect2(0, 469, 800, 42), 17)
+
+func play_from_menu() -> void:
+	if profiles[selected].tutorial_seen:
+		start_run()
+	else:
+		show_intro()
 
 func show_intro() -> void:
 	stage = "intro"
@@ -346,7 +352,7 @@ func show_intro() -> void:
 
 func build_intro() -> void:
 	clear_panel()
-	intro_skip = button("Saltar introducción", Rect2(0, 0, 202, 44), start_run)
+	intro_skip = button("Saltar introducción", Rect2(0, 0, 202, 44), finish_intro)
 	position_intro_skip()
 	label("Argentina de punta a punta", Rect2(24, 66, 752, 61), 40)
 	label(INTRO_TITLES[intro_step], Rect2(158, 294, 484, 48), 28, INK)
@@ -365,10 +371,15 @@ func back_intro() -> void:
 
 func advance_intro() -> void:
 	if intro_step == INTRO_TITLES.size() - 1:
-		start_run()
+		finish_intro()
 		return
 	intro_step += 1
 	build_intro()
+
+func finish_intro() -> void:
+	profiles[selected].tutorial_seen = true
+	save_profile()
+	start_run()
 
 func position_intro_skip() -> void:
 	intro_skip.position = Vector2(safe_area.end.x - intro_skip.size.x - 18.0,
@@ -506,9 +517,11 @@ func show_account() -> void:
 		button("Restablecer", Rect2(400, 272, 167, 50), func():
 			var name_before: String = profiles[selected].name
 			var portrait_before: Dictionary = profiles[selected].portrait
+			var tutorial_seen: bool = profiles[selected].tutorial_seen
 			profiles[selected] = fresh()
 			profiles[selected].name = name_before
 			profiles[selected].portrait = portrait_before
+			profiles[selected].tutorial_seen = tutorial_seen
 			save_profile()
 			show_account()
 		, true)
@@ -1226,14 +1239,19 @@ func draw_capy(p: Vector2, scale_factor: float, costume: Dictionary, phase: floa
 func smoke() -> void:
 	assert(stage == "menu")
 	assert(menu_music.playing and (menu_music.stream as AudioStreamMP3).loop)
+	var saved_profiles := profiles
+	var saved_selected := selected
+	profiles = [fresh(), fresh()]
+	selected = 0
 	var menu_playback := menu_music.get_stream_playback()
-	show_intro()
+	play_from_menu()
 	assert(menu_music.stream_paused)
 	assert(stage == "intro" and intro_skip.get_global_rect().end.x <= safe_area.end.x)
 	back_intro()
 	assert(stage == "menu")
+	assert(not profiles[0].tutorial_seen)
 	assert(not menu_music.stream_paused and is_same(menu_music.get_stream_playback(), menu_playback))
-	show_intro()
+	play_from_menu()
 	advance_intro()
 	assert(stage == "intro" and intro_step == 1)
 	back_intro()
@@ -1243,10 +1261,19 @@ func smoke() -> void:
 	assert(stage == "intro" and intro_step == 2)
 	advance_intro()
 	assert(stage == "entry")
+	assert(profiles[0].tutorial_seen and not profiles[1].tutorial_seen)
 	show_menu()
-	show_intro()
+	play_from_menu()
+	assert(stage == "entry")
+	show_menu()
+	selected = 1
+	play_from_menu()
+	assert(stage == "intro")
 	intro_skip.pressed.emit()
 	assert(stage == "entry")
+	assert(profiles[1].tutorial_seen)
+	profiles = saved_profiles
+	selected = saved_selected
 	assert(StageScenery.KEYS.size() == REGIONS.size())
 	for key in StageScenery.KEYS:
 		assert(ResourceLoader.exists("res://scenery/signs/%s.png" % key))
