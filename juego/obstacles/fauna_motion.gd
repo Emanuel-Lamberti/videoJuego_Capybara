@@ -4,10 +4,31 @@ extends RefCounted
 const Fauna := preload("res://obstacles/regional_fauna.gd")
 const GRID := Vector2i(16, 12)
 const FRAME_COUNT := 8
+const OUTLINE_COLOR := Color(0.99, 0.93, 0.77, 0.9)
+const OUTLINE_OFFSETS := [Vector2(-1.35, 0), Vector2(1.35, 0), Vector2(0, -1.35), Vector2(0, 1.35)]
 
 enum Gait { QUADRUPED, BIPED, CRAWL, GLIDE }
 
 var frames: Dictionary = {}
+var silhouettes: Dictionary[Texture2D, ImageTexture] = {}
+
+func silhouette(texture: Texture2D) -> ImageTexture:
+	if not silhouettes.has(texture):
+		var image := texture.get_image()
+		image.convert(Image.FORMAT_LA8)
+		var pixels := image.get_data()
+		for index in range(0, pixels.size(), 2):
+			pixels[index] = 255
+		var mask := Image.create_from_data(image.get_width(), image.get_height(), false, Image.FORMAT_LA8, pixels)
+		silhouettes[texture] = ImageTexture.create_from_image(mask)
+	return silhouettes[texture]
+
+func render_condor(canvas: CanvasItem, bounds: Rect2, flight_time: float) -> void:
+	var frame := Fauna.condor_frame(flight_time)
+	var mask := silhouette(Fauna.CONDOR_SPRITE)
+	for offset in OUTLINE_OFFSETS:
+		canvas.draw_texture_rect_region(mask, Rect2(bounds.position + offset, bounds.size), frame, OUTLINE_COLOR)
+	canvas.draw_texture_rect_region(Fauna.CONDOR_SPRITE, bounds, frame)
 
 func render(canvas: CanvasItem, animal: Dictionary, feet: Vector2) -> void:
 	var species: StringName = animal.animal
@@ -39,7 +60,11 @@ func render(canvas: CanvasItem, animal: Dictionary, feet: Vector2) -> void:
 	if species != &"yacare":
 		scale.x *= -1.0
 	var pose := Transform2D(tilt, scale, 0.0, feet - Vector2(0, Fauna.animal_lift(animal)))
-	canvas.draw_mesh(frames[gait][frame], texture, pose)
+	var mesh: ArrayMesh = frames[gait][frame]
+	var mask := silhouette(texture)
+	for offset in OUTLINE_OFFSETS:
+		canvas.draw_mesh(mesh, mask, pose.translated(offset), OUTLINE_COLOR)
+	canvas.draw_mesh(mesh, texture, pose)
 
 func make_pose(gait: Gait, phase: float) -> ArrayMesh:
 	var vertices := PackedVector2Array()

@@ -1158,7 +1158,7 @@ func _draw() -> void:
 				var flight_time := active - float(object.spawn_time)
 				var center := Vector2(x, RegionalFauna.condor_y(ground, flight_time))
 				var bounds := Rect2(center - RegionalFauna.CONDOR_SIZE * 0.5, RegionalFauna.CONDOR_SIZE)
-				draw_texture_rect_region(RegionalFauna.CONDOR_SPRITE, bounds, RegionalFauna.condor_frame(flight_time))
+				fauna_motion.render_condor(self, bounds, flight_time)
 	draw_dust()
 	for i in mini(pack, 20):
 		if riders.is_empty():
