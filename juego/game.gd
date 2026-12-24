@@ -225,8 +225,10 @@ func update_layout() -> void:
 		position_intro_skip()
 	queue_redraw()
 
+const TOUCH_CONTROL_INSET := Vector2(105.0, 98.0)
+
 func joystick_center() -> Vector2:
-	return Vector2(safe_area.position.x + 75.0, safe_area.end.y - 69.0)
+	return Vector2(safe_area.position.x + TOUCH_CONTROL_INSET.x, safe_area.end.y - TOUCH_CONTROL_INSET.y)
 
 func fresh() -> Dictionary:
 	var profile := {"glory": false, "tutorial_seen": false, "name": "", "portrait": {}}
@@ -1289,7 +1291,7 @@ func _draw() -> void:
 		draw_circle(center + Vector2(clampf(knob.x, -35, 35), 0), 20, Color(PAPER, 0.7))
 		draw_string(ThemeDB.fallback_font, center + Vector2(-46, 7), "‹", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, PAPER)
 		draw_string(ThemeDB.fallback_font, center + Vector2(32, 7), "›", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, PAPER)
-		var jump_center := safe_area.end - Vector2(75, 69)
+		var jump_center := safe_area.end - TOUCH_CONTROL_INSET
 		draw_circle(jump_center, 51, Color(0.39, 0.20, 0.12, 0.85), true, -1.0, true)
 		draw_string(ThemeDB.fallback_font, jump_center + Vector2(-45, 7), "Saltar", HORIZONTAL_ALIGNMENT_CENTER, 90, 22, PAPER)
 	if stage in ["pause", "end", "victory"]:
