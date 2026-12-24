@@ -344,7 +344,7 @@ func show_menu() -> void:
 	button("Jugar", Rect2(77, 225, 295, 58), play_from_menu, true)
 	button("Perfil", Rect2(77, 295, 295, 53), show_profiles)
 	button("Configuración", Rect2(77, 360, 295, 53), show_settings)
-	label("←  →  /  A  D     ·     ESPACIO para saltar" if not OS.has_feature("android") else "Joystick para moverte  ·  tocá para saltar", Rect2(0, 469, 800, 42), 17)
+	label("←  →  /  A  D     ·     ESPACIO para saltar" if not OS.has_feature("android") else "Joystick para moverte  ·  Saltar a la derecha", Rect2(0, 469, 800, 42), 17)
 
 func play_from_menu() -> void:
 	if profiles[selected].tutorial_seen:
@@ -803,33 +803,44 @@ func _unhandled_input(event: InputEvent) -> void:
 	if stage != "run" and stage != "entry":
 		return
 	if event is InputEventScreenTouch:
-		if event.pressed:
-			if event.position.distance_to(joystick_center()) < 72.0 and joystick < 0:
-				joystick = event.index
-				knob = event.position - joystick_center()
-			elif jump_touch < 0:
-				jump_touch = event.index
-				jump_pressed = stage == "run"
-		else:
-			if event.index == joystick:
-				joystick = -1
-				knob = Vector2.ZERO
-			if event.index == jump_touch:
-				jump_touch = -1
+		handle_run_pointer(event.index, event.position, event.pressed)
 	elif event is InputEventScreenDrag and event.index == joystick:
 		knob = event.position - joystick_center()
+	elif OS.has_feature("android") and event.device != InputEvent.DEVICE_ID_EMULATION and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		handle_run_pointer(1000, event.position, event.pressed)
+	elif OS.has_feature("android") and event is InputEventMouseMotion and joystick == 1000:
+		knob = event.position - joystick_center()
 	elif event is InputEventKey and stage == "run" and event.pressed and not event.echo:
-		if event.physical_keycode in [KEY_W, KEY_UP, KEY_SPACE]:
+		if event.physical_keycode in [KEY_W, KEY_UP, KEY_SPACE] or event.keycode in [KEY_W, KEY_UP, KEY_SPACE]:
 			jump_pressed = true
 
+func handle_run_pointer(index: int, point: Vector2, pressed: bool) -> void:
+	if pressed:
+		if point.distance_to(joystick_center()) < 72.0:
+			if joystick < 0:
+				joystick = index
+				knob = point - joystick_center()
+		elif jump_touch < 0:
+			jump_touch = index
+			jump_pressed = stage == "run"
+	else:
+		if index == joystick:
+			joystick = -1
+			knob = Vector2.ZERO
+		if index == jump_touch:
+			jump_touch = -1
+
+func run_key_held(key: Key) -> bool:
+	return Input.is_physical_key_pressed(key) or Input.is_key_pressed(key)
+
 func jump_held() -> bool:
-	return jump_touch >= 0 or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_SPACE)
+	return jump_touch >= 0 or run_key_held(KEY_W) or run_key_held(KEY_UP) or run_key_held(KEY_SPACE)
 
 func direction() -> float:
 	if joystick >= 0:
 		return clampf(knob.x / 40.0, -1.0, 1.0)
-	var left := Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
-	var right := Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
+	var left := run_key_held(KEY_A) or run_key_held(KEY_LEFT)
+	var right := run_key_held(KEY_D) or run_key_held(KEY_RIGHT)
 	return float(int(right) - int(left))
 
 func _physics_process(dt: float) -> void:
@@ -1272,10 +1283,15 @@ func _draw() -> void:
 		var sign_origin := Vector2(safe_area.get_center().x - sign_width * 0.5, safe_area.position.y + 76.0)
 		draw_texture_rect(province_sign, Rect2(sign_origin, Vector2(sign_width, sign_height)),
 			false, Color(Color.WHITE, sign_opacity))
-	if OS.has_feature("android") and stage == "run":
+	if OS.has_feature("android") and stage in ["entry", "run"]:
 		var center := joystick_center()
-		draw_circle(center, 55, Color(1, 1, 1, 0.17))
+		draw_circle(center, 55, Color(0.17, 0.22, 0.17, 0.72), true, -1.0, true)
 		draw_circle(center + Vector2(clampf(knob.x, -35, 35), 0), 20, Color(PAPER, 0.7))
+		draw_string(ThemeDB.fallback_font, center + Vector2(-46, 7), "‹", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, PAPER)
+		draw_string(ThemeDB.fallback_font, center + Vector2(32, 7), "›", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, PAPER)
+		var jump_center := safe_area.end - Vector2(75, 69)
+		draw_circle(jump_center, 51, Color(0.39, 0.20, 0.12, 0.85), true, -1.0, true)
+		draw_string(ThemeDB.fallback_font, jump_center + Vector2(-45, 7), "Saltar", HORIZONTAL_ALIGNMENT_CENTER, 90, 22, PAPER)
 	if stage in ["pause", "end", "victory"]:
 		draw_rect(screen, Color(0.06, 0.09, 0.08, 0.76))
 	if stage in ["end", "victory"]:
