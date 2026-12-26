@@ -1174,13 +1174,17 @@ func spawn_hazard() -> bool:
 	var sprite: StringName = choices.pick_random()
 	if province in MOUNTAINS and randf() < 0.55:
 		sprite = &"mound"
+	return try_spawn(make_terrain_hazard(sprite, x))
+
+func make_terrain_hazard(sprite: StringName, x: float) -> Dictionary:
 	if sprite == &"mound":
 		var height := randf_range(45.0, 105.0) if province in MOUNTAINS else randf_range(33.0, 50.0)
-		return try_spawn({"x": x, "type": 2, "sprite": sprite, "top": ground - height, "width": randf_range(105.0, 170.0)})
+		return {"x": x, "type": 2, "sprite": sprite, "top": ground - height * 1.15,
+			"width": randf_range(105.0, 170.0) * 1.12}
 	var texture: Texture2D = HAZARD_TEXTURES[sprite]
-	var size := texture.get_size() * 0.26
+	var size := texture.get_size() * (0.30 if sprite == &"stream" else 0.312)
 	var type := 3 if sprite == &"stream" else 1
-	return try_spawn({"x": x, "type": type, "sprite": sprite, "width": size.x, "height": size.y})
+	return {"x": x, "type": type, "sprite": sprite, "width": size.x, "height": size.y}
 
 func try_spawn(candidate: Dictionary) -> bool:
 	var span := spawn_span(candidate)

@@ -93,7 +93,7 @@ static func make_hazard(species: StringName, x: float) -> Dictionary:
 	if PROPORTIONAL_WIDTH_LIMITS.has(species):
 		height = width / aspect
 	return {
-		"type": 1, "x": x, "width": width, "height": height, "animal": species,
+		"type": 1, "x": x, "width": width * 1.12, "height": height * 1.12, "animal": species,
 		"gait": 0.0, "attack": -1.0, "attack_used": false,
 	}
 
