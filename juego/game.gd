@@ -63,6 +63,8 @@ const PUP_ROWS := 3
 const PUPS_PER_ROW := 5
 const PUP_GAP := 26.0
 const PUP_TAIL_OFFSET := 55.0
+const PUP_ROW_OFFSET := 10.0
+const PUP_TRAIL_DISTANCE := PUP_TAIL_OFFSET + (PUPS_PER_ROW - 1) * PUP_GAP + (PUP_ROWS - 1) * PUP_ROW_OFFSET
 const SECTION := 75.0
 const PROVINCE_DISTANCE := 15000.0
 const JUMP_POINTS := 100
@@ -102,6 +104,8 @@ var score := 0.0
 var jump_speed_bonus := 0.0
 var jump_bonus_available := false
 var pack := 0
+var pup_coats: Array[int] = []
+var pup_trail: Array[Vector3] = []
 var largest_pack := 0
 var play_area := LAYOUT_SIZE
 var safe_area := Rect2(Vector2.ZERO, LAYOUT_SIZE)
@@ -599,6 +603,8 @@ func start_run() -> void:
 	jump_speed_bonus = 0.0
 	jump_bonus_available = false
 	pack = 0
+	pup_coats.clear()
+	pup_trail.clear()
 	largest_pack = 0
 	region_step = 0
 	region_distance = 0.0
@@ -942,7 +948,7 @@ func tick_run(dt: float) -> void:
 		var interval := hazard_interval(region_step * SECTION)
 		spawn_at = active + (randf_range(interval.x, interval.y) if spawned else SPAWN_RETRY)
 	if active >= next_pickup:
-		var spawned := try_spawn({"x": play_area.x + 75.0, "type": 0, "region": province})
+		var spawned := try_spawn({"x": play_area.x + 75.0, "type": 0, "region": province, "coat": randi_range(0, 2)})
 		next_pickup = active + (randf_range(5.0, 8.0) if spawned else SPAWN_RETRY)
 	var impact := false
 	var step_impact := false
@@ -997,6 +1003,9 @@ func tick_run(dt: float) -> void:
 			elif type == 0 and absf(object.x - hero.x) < 25.0 and absf(ground_at(object.x) - hero.y) < 43.0:
 				objects.remove_at(i)
 				pack += 1
+				if pack <= PUP_ROWS * PUPS_PER_ROW:
+					pup_coats.resize(pack)
+					pup_coats[pack - 1] = int(object.get("coat", 0))
 				largest_pack = maxi(largest_pack, pack)
 				play_sound(&"pickup")
 			elif type == 1 and ground_hazard_hits_player(object, old_x, previous_x):
@@ -1026,6 +1035,7 @@ func tick_run(dt: float) -> void:
 			stage = "impact"
 			return
 		pack = 0
+		pup_coats.clear()
 		invulnerable = 2.0 + recoil
 	if not airborne and hero.y < floor_y:
 		# Keep the current height when the platform scrolls out from under the player.
@@ -1038,6 +1048,10 @@ func tick_run(dt: float) -> void:
 		airborne = false
 		vertical = 0.0
 		jump_bonus_available = false
+	if step > 0.0:
+		pup_trail.append(Vector3(travel, hero.y - ground, vertical))
+		while pup_trail.size() > 1 and pup_trail[1].x < travel - PUP_TRAIL_DISTANCE:
+			pup_trail.pop_front()
 	update_route_progress(step)
 	if stage == "run":
 		update_hud_numbers()
@@ -1127,6 +1141,16 @@ func ground_at(x: float) -> float:
 			if x >= float(object.x) and x <= float(object.x) + float(object.width):
 				floor_y = minf(floor_y, float(object.top))
 	return floor_y
+
+func pup_pose_at(distance: float) -> Vector3:
+	if pup_trail.is_empty() or distance < pup_trail[0].x:
+		return Vector3.ZERO
+	for index in range(pup_trail.size() - 2, -1, -1):
+		var earlier := pup_trail[index]
+		if earlier.x <= distance:
+			var later := pup_trail[index + 1]
+			return earlier.lerp(later, inverse_lerp(earlier.x, later.x, distance))
+	return pup_trail.back()
 
 func spawn_hazard() -> bool:
 	# Allow for a herd tier or province change while the hazard approaches.
@@ -1234,7 +1258,7 @@ func _draw() -> void:
 		match int(object.type):
 			0:
 				draw_circle(Vector2(x, y - 22), 25, Color(1.0, 0.84, 0.39, 0.33))
-				draw_capy(Vector2(x, y), 0.61, fresh(), active)
+				draw_capy(Vector2(x, y), 0.61, {"coat": int(object.get("coat", 0))}, active)
 			1:
 				var height := float(object.get("height", 42.0))
 				var bounds := Rect2(span.x, y - height, span.y - span.x, height)
@@ -1261,10 +1285,18 @@ func _draw() -> void:
 	for row in range(PUP_ROWS - 1, -1, -1):
 		var count := clampi(pack - row * PUPS_PER_ROW, 0, PUPS_PER_ROW)
 		for i in count:
-			var x := hero.x - PUP_TAIL_OFFSET - i * PUP_GAP - row * 10.0
-			var feet := Vector2(x, ground_at(x))
-			capybara.render(self, feet, 0.33 + row * 0.055, {"coat": (i + row) % 3},
-				CapybaraRig.Motion.RUN, active - i * 0.045 - row * 0.02)
+			var offset := PUP_TAIL_OFFSET + i * PUP_GAP + row * PUP_ROW_OFFSET
+			var x := hero.x - offset
+			var floor_y := ground_at(x)
+			var sample := pup_pose_at(travel - offset)
+			var feet := Vector2(x, minf(floor_y, ground + sample.y))
+			var motion := CapybaraRig.Motion.RUN
+			if feet.y < floor_y - 0.5:
+				motion = CapybaraRig.Motion.JUMP if sample.z < 0.0 else CapybaraRig.Motion.FALL
+			var index := row * PUPS_PER_ROW + i
+			var coat := pup_coats[index] if index < pup_coats.size() else 0
+			capybara.render(self, feet, 0.33 + row * 0.055, {"coat": coat},
+				motion, active - i * 0.045 - row * 0.02, sample.z)
 	if recoil > 0.0 or invulnerable <= 0.0 or int(active * 12.0) % 2 == 0:
 		var motion := CapybaraRig.Motion.RUN
 		var gait_time := (travel + intro * BASE_SPEED) / BASE_SPEED
