@@ -14,7 +14,7 @@ uniform vec4 incoming_tint : source_color = vec4(1.0);
 uniform bool sharpen_landscape = false;
 
 const float GROUND_UV = 765.0 / 864.0;
-const float BLUR_HEIGHT_UV = 256.0 / 864.0;
+const float BLUR_HEIGHT_UV = 352.0 / 864.0;
 const vec3 ATMOSPHERE_TINT = vec3(0.60, 0.76, 0.89);
 
 vec4 panorama_sample(sampler2D art, vec2 uv) {
@@ -22,12 +22,16 @@ vec4 panorama_sample(sampler2D art, vec2 uv) {
 		return vec4(0.0);
 	}
 	vec4 base = texture(art, uv);
-	if (!sharpen_landscape || base.a < 0.7) {
+	if (!sharpen_landscape || base.a <= 0.0) {
 		return base;
 	}
 
 	vec2 pixel = 1.0 / vec2(textureSize(art, 0));
-	float lane = smoothstep(GROUND_UV - BLUR_HEIGHT_UV, GROUND_UV - BLUR_HEIGHT_UV * 0.35, uv.y);
+	float height_mix = clamp(1.0 - (GROUND_UV - uv.y) / BLUR_HEIGHT_UV, 0.0, 1.0);
+	// Feather both ends of the gradient and taper the effect at translucent edges.
+	float coverage = smoothstep(0.05, 0.8, base.a);
+	float lane = height_mix * height_mix * height_mix
+		* (height_mix * (height_mix * 6.0 - 15.0) + 10.0) * coverage;
 	vec2 radius = pixel * mix(3.8, 9.0, lane);
 	// Turn the horizontal samples inward vertically at tile cuts.
 	float side = smoothstep(0.0, radius.x, min(uv.x, 1.0 - uv.x));
@@ -41,7 +45,7 @@ vec4 panorama_sample(sampler2D art, vec2 uv) {
 	if (lane > 0.0) {
 		vec2 inner = radius * 0.45;
 		inner.x *= side;
-		vec4 near_left = texture(art, uv + vec2(-inner.x, inner.y));
+		vec4 near_left = texture(art, vec2(uv.x - inner.x, min(uv.y + inner.y, GROUND_UV)));
 		vec4 near_right = texture(art, uv + vec2(inner.x, -inner.y));
 		blur = mix(blur, (mix(base.rgb, near_left.rgb, near_left.a)
 			+ mix(base.rgb, near_right.rgb, near_right.a)) * 0.5, 0.45 * lane);
@@ -50,7 +54,7 @@ vec4 panorama_sample(sampler2D art, vec2 uv) {
 	// Strengthen soft contours throughout the panorama with less gain on crisp edges.
 	float magnitude = max(0.0, abs(edge) - 0.002);
 	float detail = 3.4 * magnitude / (1.0 + magnitude * 14.0);
-	base.rgb = clamp(base.rgb + vec3(sign(edge) * min(detail, 0.14) * (1.0 - lane)), 0.0, 1.0);
+	base.rgb = clamp(base.rgb + vec3(sign(edge) * min(detail, 0.14) * (1.0 - lane) * coverage), 0.0, 1.0);
 	base.rgb = mix(base.rgb, blur, lane * 0.72);
 	base.rgb = mix(base.rgb, ATMOSPHERE_TINT, lane * 0.24);
 	return base;
